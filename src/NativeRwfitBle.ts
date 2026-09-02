@@ -97,6 +97,7 @@ export interface Spec extends TurboModule {
   setNotificationSwitch(args: CodegenTypes.UnsafeObject): Promise<NativeResult>;
   getNotificationSwitch(): Promise<NativeResult>;
 
+  readonly onBluetoothState: CodegenTypes.EventEmitter<CodegenTypes.UnsafeObject>;
   readonly onScanResult: CodegenTypes.EventEmitter<CodegenTypes.UnsafeObject>;
   readonly onScanFinish: CodegenTypes.EventEmitter<CodegenTypes.UnsafeObject>;
   readonly onConnectState: CodegenTypes.EventEmitter<CodegenTypes.UnsafeObject>;

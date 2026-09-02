@@ -3,8 +3,8 @@
 React Native TurboModule for the RWFIT BLE SDK. Android and iOS share one
 TypeScript API with normalized fields, units, events, and error behavior.
 
-This module is built against native SDK version
-`RW_SDK_V2.0.0_20260724` on both Android and iOS.
+This module is built against Android SDK `RW_SDK_V2.0.0_20260724` and iOS SDK
+`RW_SDK_V2.0.0_20260831`.
 
 ## Demo preview
 
@@ -16,17 +16,18 @@ This module is built against native SDK version
 ## Requirements
 
 - React Native `0.86.x` with the New Architecture enabled
-- RWFIT native SDK `RW_SDK_V2.0.0_20260724`
+- Android SDK `RW_SDK_V2.0.0_20260724`
+- iOS SDK `RW_SDK_V2.0.0_20260831`
 - Node.js `22.11.0+`
 - Android minSdk 26
-- iOS 15.1+ on a physical arm64 device
+- iOS 15.1+; simulator builds are supported, while BLE features require a physical device
 
 ## Installation
 
 Install a tagged GitHub release:
 
 ```sh
-npm install github:RWFitSDK/rw-react-native-sdk#v0.0.5
+npm install github:RWFitSDK/rw-react-native-sdk#v0.0.7
 ```
 
 Or add it directly to the application's `package.json`:
@@ -34,7 +35,7 @@ Or add it directly to the application's `package.json`:
 ```json
 {
   "dependencies": {
-    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.5"
+    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.7"
   }
 }
 ```
@@ -82,6 +83,9 @@ In another terminal:
 # Android
 adb reverse tcp:8081 tcp:8081
 npm run android
+
+# iOS simulator (build and UI validation only; BLE requires a physical device)
+npm run ios
 
 # iOS physical device (select your own signing team in Xcode first)
 cd ios && pod install && cd ..

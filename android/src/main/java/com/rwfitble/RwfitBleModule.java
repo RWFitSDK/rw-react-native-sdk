@@ -1,8 +1,13 @@
 package com.rwfitble;
 
 import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -47,13 +52,15 @@ import com.facebook.react.bridge.WritableMap;
 public class RwfitBleModule extends NativeRwfitBleSpec {
 
     private static final String TAG = "RwfitBleModule";
-    private static final String PLUGIN_VERSION = "0.0.5";
+    private static final String PLUGIN_VERSION = "0.0.7";
 
     private Activity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private BroadcastReceiver bluetoothStateReceiver;
 
     public RwfitBleModule(ReactApplicationContext reactContext) {
         super(reactContext);
+        registerBluetoothStateReceiver();
     }
 
     public static final String NAME = NativeRwfitBleSpec.NAME;
@@ -79,10 +86,40 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
 
     @Override
     public void invalidate() {
+        unregisterBluetoothStateReceiver();
         disposePersistentCallbacks();
         RWFitCallbackManager.getInstance().setPlugin(null);
         activity = null;
         super.invalidate();
+    }
+
+    private void registerBluetoothStateReceiver() {
+        if (bluetoothStateReceiver != null) return;
+        bluetoothStateReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction())) return;
+                int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
+                if (state != BluetoothAdapter.STATE_ON && state != BluetoothAdapter.STATE_OFF) return;
+                JSONObject data = new JSONObject();
+                data.put("isOn", state == BluetoothAdapter.STATE_ON);
+                fireEvent("rwfit:bluetoothState", data);
+            }
+        };
+        IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
+        ReactApplicationContext context = getReactApplicationContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(
+                    bluetoothStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            context.registerReceiver(bluetoothStateReceiver, filter);
+        }
+    }
+
+    private void unregisterBluetoothStateReceiver() {
+        if (bluetoothStateReceiver == null) return;
+        getReactApplicationContext().unregisterReceiver(bluetoothStateReceiver);
+        bluetoothStateReceiver = null;
     }
 
     // ==================== 方法分发 ====================
@@ -2014,6 +2051,7 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
             @SuppressWarnings("unchecked")
             WritableMap payload = Arguments.makeNativeMap((Map<String, Object>) safe);
             switch (eventName) {
+                case "rwfit:bluetoothState": emitOnBluetoothState(payload); break;
                 case "rwfit:scanResult": emitOnScanResult(payload); break;
                 case "rwfit:scanFinish": emitOnScanFinish(payload); break;
                 case "rwfit:connectState": emitOnConnectState(payload); break;

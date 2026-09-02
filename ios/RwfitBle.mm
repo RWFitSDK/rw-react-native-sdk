@@ -42,7 +42,7 @@ typedef void (^FlutterResult)(id _Nullable result);
     } else if ([m isEqualToString:@"getSDKVersion"]) {
         [self ok:result extra:@{@"version": [DHBleCommand getSDKVersion] ?: @""}];
     } else if ([m isEqualToString:@"getPluginVersion"]) {
-        NSString *v = [NSString stringWithFormat:@"0.0.5_%@", [DHBleCommand getSDKVersion] ?: @""];
+        NSString *v = [NSString stringWithFormat:@"0.0.7_%@", [DHBleCommand getSDKVersion] ?: @""];
         [self ok:result extra:@{@"pluginVersion": v}];
     } else if ([m isEqualToString:@"isBleConnected"]) {
         [self ok:result extra:@{@"connected": @([DHBleCentralManager isConnected])}];
@@ -648,6 +648,10 @@ RWFIT_METHOD0(getNotificationSwitch)
 
 #pragma mark - DHBleConnectDelegate（事件源）
 
+- (void)centralManagerDidUpdateState:(BOOL)isOn {
+    [self fire:@"rwfit:bluetoothState" data:@{@"isOn": @(isOn)}];
+}
+
 - (void)centralManagerDidDiscoverPeripheral:(NSArray<DHPeripheralModel *> *)peripherals {
     if (!self.scanning) return;
     for (DHPeripheralModel *item in peripherals) {
@@ -678,7 +682,8 @@ RWFIT_METHOD0(getNotificationSwitch)
     }];
 }
 
-- (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral {
+- (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral reason:(DHBleDisconnectReason)reason {
+    (void)reason;
     self.scanning = NO;
     [self cancelScanTimeout];
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"disconnected" peripheral:peripheral extra:nil]];
@@ -696,7 +701,8 @@ RWFIT_METHOD0(getNotificationSwitch)
     NSMutableDictionary *d = data ? [data mutableCopy] : [NSMutableDictionary dictionary];
     d[@"event"] = name;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if ([name isEqualToString:@"rwfit:scanResult"]) [self emitOnScanResult:d];
+        if ([name isEqualToString:@"rwfit:bluetoothState"]) [self emitOnBluetoothState:d];
+        else if ([name isEqualToString:@"rwfit:scanResult"]) [self emitOnScanResult:d];
         else if ([name isEqualToString:@"rwfit:scanFinish"]) [self emitOnScanFinish:d];
         else if ([name isEqualToString:@"rwfit:connectState"]) [self emitOnConnectState:d];
         else if ([name isEqualToString:@"rwfit:functionMenu"]) [self emitOnFunctionMenu:d];

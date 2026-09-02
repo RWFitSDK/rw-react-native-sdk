@@ -2,8 +2,9 @@ This is a new [**React Native**](https://reactnative.dev) project, bootstrapped 
 
 This repository includes the RWFIT BLE SDK and a preconfigured example app.
 
-The bundled iOS SDK supports physical arm64 devices only; the iOS Simulator is
-not supported.
+The bundled iOS XCFramework supports simulator builds and execution. The iOS
+Simulator has no access to physical BLE devices, so scanning and device
+communication still require a physical iOS device.
 
 # Getting Started
 

@@ -15,14 +15,11 @@ Pod::Spec.new do |s|
 
   s.source_files = "ios/*.{h,m,mm,swift,cpp}"
   s.private_header_files = "ios/*.h"
-  s.vendored_frameworks = "ios/Frameworks/DHBleSDK.framework"
+  s.vendored_frameworks = "ios/Frameworks/DHBleSDK.xcframework"
   s.frameworks = "CoreBluetooth"
 
-  # The current vendor framework is an iPhoneOS arm64 binary. RWFIT BLE is
-  # therefore intentionally device-only until an XCFramework is supplied.
   s.pod_target_xcconfig = {
-    "DEFINES_MODULE" => "YES",
-    "EXCLUDED_ARCHS[sdk=iphonesimulator*]" => "arm64 i386"
+    "DEFINES_MODULE" => "YES"
   }
 
   install_modules_dependencies(s)

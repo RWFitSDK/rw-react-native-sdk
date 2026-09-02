@@ -24,14 +24,14 @@ is available in the repository's `example/` directory.
 
 | Item | Details |
 |---|---|
-| Current package version | `0.0.5` |
-| Native SDK version | `RW_SDK_V2.0.0_20260724` on both Android and iOS |
+| Current package version | `0.0.7` |
+| Native SDK version | Android: `RW_SDK_V2.0.0_20260724`; iOS: `RW_SDK_V2.0.0_20260831` |
 | React Native | `0.86.x`; New Architecture / TurboModule only |
 | Node.js | `22.11.0+` |
 | Android | minSdk 26, compileSdk 36 |
-| iOS | iOS 15.1+; physical arm64 devices only |
+| iOS | iOS 15.1+; simulator builds and execution are supported, while BLE features require a physical device |
 | Distribution | GitHub repository + git tag dependency |
-| Native SDKs | Android AAR and iOS `DHBleSDK.framework` are included; no separate download is required |
+| Native SDKs | Android AAR and iOS `DHBleSDK.xcframework` are included; no separate download is required |
 
 ### 1.2 Terminology
 
@@ -53,7 +53,7 @@ is available in the repository's `example/` directory.
 2. Request methods return a `Promise`; failures throw `RwfitError(code, message)`.
 3. Every `onXxx(listener)` method returns a subscription. Call `remove()` when the
    page or component is unmounted.
-4. iOS simulators are not supported. Use a physical arm64 device.
+4. iOS simulator builds and execution are supported, but a simulator cannot scan for or connect to physical Bluetooth devices. Use a physical device to test BLE features.
 5. Android and iOS share one TypeScript API. Platform-specific methods may be
    no-ops on the other platform; see each API description.
 6. The package is distributed as source with embedded native SDKs. Do not copy
@@ -81,7 +81,7 @@ npm install
 For a customer app, install and pin a GitHub tag:
 
 ```sh
-npm install github:RWFitSDK/rw-react-native-sdk#v0.0.5
+npm install github:RWFitSDK/rw-react-native-sdk#v0.0.7
 ```
 
 Equivalent `package.json` configuration:
@@ -89,7 +89,7 @@ Equivalent `package.json` configuration:
 ```json
 {
   "dependencies": {
-    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.5"
+    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.7"
   }
 }
 ```
@@ -147,8 +147,9 @@ Add the following entries to the app's `Info.plist`:
 <string>Used to scan for and connect to RWFIT Bluetooth devices</string>
 ```
 
-The current `DHBleSDK.framework` contains only an iPhoneOS arm64 slice, so it
-cannot be built or run in an iOS simulator.
+The bundled `DHBleSDK.xcframework` contains both device and simulator slices. A
+simulator can be used for builds and UI debugging, but it cannot scan for or
+connect to physical Bluetooth devices.
 
 ### Step 3: Initialize the SDK
 
@@ -434,6 +435,23 @@ removing the saved device.
 Prefer `onFunctionMenu` in the normal flow. Read the menu explicitly only after
 the device is connected and ready.
 
+#### 3.1.15 Listen for Phone Bluetooth State
+
+| Subscription | Payload | Description |
+|---|---|---|
+| `onBluetoothState(listener)` | `BluetoothStateEvent` | Fires when phone Bluetooth is turned on or off; supported on Android and iOS |
+
+`BluetoothStateEvent` is `{isOn: boolean}`. `isOn` is `true` when Bluetooth is on
+and `false` when it is off. This reports the phone Bluetooth switch and is
+separate from device connection changes through `onConnectState` and scan
+completion through `onScanFinish`.
+
+```ts
+const bluetoothState = RwfitBle.onBluetoothState(event => {
+  console.log('Phone Bluetooth enabled', event.isOn);
+});
+```
+
 ### 3.2 Device Operations
 
 #### 3.2.1 Basic Device Commands
@@ -448,7 +466,7 @@ the device is connected and ready.
 
 | Method | Parameters | Return | Description |
 |---|---|---|---|
-| `getPluginVersion()` | None | `Promise<string>` | Return `0.0.5_nativeSdkVersion` |
+| `getPluginVersion()` | None | `Promise<string>` | Return `0.0.7_nativeSdkVersion` |
 
 ##### 3.2.1.3 Set User Information
 

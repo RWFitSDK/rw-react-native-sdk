@@ -18,6 +18,10 @@ export interface BleDevice {
   uuid?: string;
 }
 
+export interface BluetoothStateEvent {
+  isOn: boolean;
+}
+
 export interface ConnectStateEvent {
   state: ConnectState;
   name?: string;
@@ -219,6 +223,7 @@ export interface VibrationConfig {
 }
 
 export interface RwfitEventPayloadMap {
+  'rwfit:bluetoothState': BluetoothStateEvent;
   'rwfit:scanResult': BleDevice;
   'rwfit:scanFinish': DynamicMap;
   'rwfit:connectState': ConnectStateEvent;

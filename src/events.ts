@@ -1,4 +1,5 @@
 export const RwfitEvents = {
+  bluetoothState: 'rwfit:bluetoothState',
   scanResult: 'rwfit:scanResult',
   scanFinish: 'rwfit:scanFinish',
   connectState: 'rwfit:connectState',

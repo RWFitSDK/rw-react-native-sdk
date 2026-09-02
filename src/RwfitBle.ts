@@ -11,6 +11,7 @@ import {RwfitEvents, type RwfitEventName} from './events';
 import type {
   Alarm,
   BleDevice,
+  BluetoothStateEvent,
   BloodOxygenAlertConfig,
   CallControlEvent,
   ConnectStateEvent,
@@ -115,6 +116,8 @@ const nativeEventSubscriptions: Record<
   RwfitEventName,
   (listener: (payload: object) => void) => RwfitSubscription
 > = {
+  [RwfitEvents.bluetoothState]: listener =>
+    NativeRwfitBle.onBluetoothState(listener),
   [RwfitEvents.scanResult]: listener => NativeRwfitBle.onScanResult(listener),
   [RwfitEvents.scanFinish]: listener => NativeRwfitBle.onScanFinish(listener),
   [RwfitEvents.connectState]: listener => NativeRwfitBle.onConnectState(listener),
@@ -147,6 +150,10 @@ class RwfitBleClient {
 
   async getSdkVersion(): Promise<string> {
     return value(await invoke('getSDKVersion'), 'version');
+  }
+
+  onBluetoothState(listener: (data: BluetoothStateEvent) => void) {
+    return this.addListener(RwfitEvents.bluetoothState, listener);
   }
 
   async getPluginVersion(): Promise<string> {

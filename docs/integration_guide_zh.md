@@ -23,14 +23,14 @@
 
 | 项目 | 说明 |
 |---|---|
-| 当前组件版本 | `0.0.5` |
-| 原生 SDK 版本 | Android/iOS 均为 `RW_SDK_V2.0.0_20260724` |
+| 当前组件版本 | `0.0.7` |
+| 原生 SDK 版本 | Android：`RW_SDK_V2.0.0_20260724`；iOS：`RW_SDK_V2.0.0_20260831` |
 | React Native | `0.86.x`，仅支持 New Architecture / TurboModule |
 | Node.js | `22.11.0+` |
 | Android | minSdk 26，compileSdk 36 |
-| iOS | iOS 15.1+，仅支持 arm64 真机 |
+| iOS | iOS 15.1+；支持模拟器构建和运行，蓝牙功能需使用真机测试 |
 | 交付方式 | GitHub 仓库 + git tag 依赖 |
-| 原生 SDK | Android AAR 和 iOS `DHBleSDK.framework` 均已包含，无需单独下载 |
+| 原生 SDK | Android AAR 和 iOS `DHBleSDK.xcframework` 均已包含，无需单独下载 |
 
 ### 1.2 相关术语
 
@@ -47,7 +47,7 @@
 1. 建议结合仓库内的 `example/` 集成，重点参考权限申请、扫描、连接和事件清理。
 2. 请求方法返回 `Promise`；失败抛出 `RwfitError(code, message)`。
 3. 每个 `onXxx(listener)` 都返回订阅对象，页面卸载时必须调用 `remove()`。
-4. iOS 不支持模拟器，请使用 arm64 真机。
+4. iOS 支持模拟器构建和运行，但模拟器无法扫描或连接真实蓝牙设备；蓝牙功能请使用真机测试。
 5. Android 和 iOS 共用一套 TypeScript API；平台独占方法在另一平台可能是 no-op，详见对应接口说明。
 6. 组件以源码和内置原生 SDK 形式交付，无需另外复制 SDK 文件或手动注册原生模块。
 
@@ -72,7 +72,7 @@ npm install
 集成到客户 App 时，使用 GitHub tag 安装并锁定版本：
 
 ```sh
-npm install github:RWFitSDK/rw-react-native-sdk#v0.0.5
+npm install github:RWFitSDK/rw-react-native-sdk#v0.0.7
 ```
 
 等价的 `package.json` 配置：
@@ -80,7 +80,7 @@ npm install github:RWFitSDK/rw-react-native-sdk#v0.0.5
 ```json
 {
   "dependencies": {
-    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.5"
+    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.7"
   }
 }
 ```
@@ -134,7 +134,7 @@ pod install
 <string>用于搜索并连接 RWFIT 蓝牙设备</string>
 ```
 
-当前 `DHBleSDK.framework` 只有 iPhoneOS arm64 slice，不能编译或运行 iOS 模拟器。
+当前 `DHBleSDK.xcframework` 同时包含真机和模拟器 slice。模拟器可用于构建和界面调试，但不能扫描或连接真实蓝牙设备。
 
 ### 第 3 步：初始化 SDK
 
@@ -408,6 +408,20 @@ await RwfitBle.reconnect(savedDevice);
 
 通常优先使用 `onFunctionMenu`；已连接且就绪时可主动读取。
 
+#### 3.1.15 监听手机蓝牙状态
+
+| 订阅方法 | Payload | 说明 |
+|---|---|---|
+| `onBluetoothState(listener)` | `BluetoothStateEvent` | 手机蓝牙开启或关闭时触发；Android/iOS 均支持 |
+
+`BluetoothStateEvent` 为 `{isOn: boolean}`。`isOn` 为 `true` 表示蓝牙已开启，为 `false` 表示蓝牙已关闭。该事件表示手机蓝牙开关状态，与设备连接事件 `onConnectState`、扫描结束事件 `onScanFinish` 不同。
+
+```ts
+const bluetoothState = RwfitBle.onBluetoothState(event => {
+  console.log('手机蓝牙是否开启', event.isOn);
+});
+```
+
 ### 3.2 设备功能操作
 
 #### 3.2.1 基础功能指令
@@ -422,7 +436,7 @@ await RwfitBle.reconnect(savedDevice);
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| `getPluginVersion()` | 无 | `Promise<string>` | 返回 `0.0.5_原生SDK版本` |
+| `getPluginVersion()` | 无 | `Promise<string>` | 返回 `0.0.7_原生SDK版本` |
 
 ##### 3.2.1.3 设置用户信息
 
