@@ -55,6 +55,7 @@ android {
 
 dependencies {
   implementation "com.facebook.react:react-android"
-  implementation files("repo/com/rwfit/blesdk-rwfit/2.260724/blesdk-rwfit-2.260724.aar")
+  implementation files("repo/com/rwfit/blesdk-rwfit/2.261212/blesdk-rwfit-2.261212.aar")
   implementation "com.alibaba:fastjson:1.2.83"
+  testImplementation "junit:junit:4.13.2"
 }

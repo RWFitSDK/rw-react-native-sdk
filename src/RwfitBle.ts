@@ -302,8 +302,6 @@ class RwfitBleClient {
     return invoke('setVibrationInterval', {intervalMs});
   }
   startHeartRateCalibration() { return invoke('startHeartRateCalibration'); }
-  async getFallDetect(): Promise<boolean> { return value(await invoke('getFallDetect'), 'enabled'); }
-  setFallDetect(enabled: boolean) { return invoke('setFallDetect', {enabled}); }
   async getCountReminderInterval(): Promise<number> {
     return value(await invoke('getCountReminderInterval'), 'intervalMinutes');
   }

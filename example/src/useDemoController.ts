@@ -241,18 +241,13 @@ export function useDemoController(): DemoController {
         readyRef.current = false;
         setReady(false);
         setRealtimeRecords({});
-        failSyncWaiter(
-          new Error(
-            event.reason ??
-              (event.state === 'failed'
-                ? 'Connection failed during sync'
-                : 'Device disconnected during sync'),
-          ),
+        const failed = event.state === 'failed';
+        if (failed) setLastError(event.reason);
+        const error = new Error(
+          event.reason ?? (failed ? 'Connection failed' : 'Device disconnected'),
         );
-      }
-      if (event.state === 'failed') {
-        setLastError(event.reason);
-        completeReadyWaiters(new Error(event.reason ?? 'Connection failed'));
+        failSyncWaiter(error);
+        completeReadyWaiters(error);
       }
     });
 
@@ -408,7 +403,6 @@ export function useDemoController(): DemoController {
     });
     void waiterPromise.catch(() => undefined);
     try {
-      await RwfitBle.iosSetBindedStatus(true).catch(() => undefined);
       await RwfitBle.reconnect(savedDevice);
       await waiterPromise;
     } finally {

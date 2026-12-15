@@ -6,7 +6,11 @@ typedef void (^FlutterResult)(id _Nullable result);
 
 /** RWFIT BLE TurboModule (iOS). SDK 业务实现与 Flutter 桥保持一致。 */
 @interface RwfitBle () <DHBleConnectDelegate>
-@property (nonatomic, strong) DeviceFuncV2Model *deviceFuncModel;
+@property (atomic, strong) DeviceFuncV2Model *deviceFuncModel;
+@property (atomic, assign) NSUInteger bindingGeneration;
+@property (atomic, assign) BOOL bindingCleared;
+@property (atomic, assign) BOOL disconnected;
+@property (atomic, copy) NSString *expectedUUID;
 @property (nonatomic, assign) BOOL scanning;
 @property (nonatomic, assign) BOOL observersRegistered;
 @property (nonatomic, strong) NSTimer *scanTimeoutTimer;
@@ -42,7 +46,7 @@ typedef void (^FlutterResult)(id _Nullable result);
     } else if ([m isEqualToString:@"getSDKVersion"]) {
         [self ok:result extra:@{@"version": [DHBleCommand getSDKVersion] ?: @""}];
     } else if ([m isEqualToString:@"getPluginVersion"]) {
-        NSString *v = [NSString stringWithFormat:@"0.0.7_%@", [DHBleCommand getSDKVersion] ?: @""];
+        NSString *v = [NSString stringWithFormat:@"0.0.8_%@", [DHBleCommand getSDKVersion] ?: @""];
         [self ok:result extra:@{@"pluginVersion": v}];
     } else if ([m isEqualToString:@"isBleConnected"]) {
         [self ok:result extra:@{@"connected": @([DHBleCentralManager isConnected])}];
@@ -64,9 +68,13 @@ typedef void (^FlutterResult)(id _Nullable result);
     } else if ([m isEqualToString:@"connectDevice"]) {
         [self connectDevice:args result:result];
     } else if ([m isEqualToString:@"disconnect"]) {
+        [self clearFunctionMenu];
         [DHBleCentralManager disconnectDevice];
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"reconnectDevice"]) {
+        if (![DHBleCentralManager isConnected] && [DHBleCentralManager isBinded]) {
+            [self beginConnectionWithUUID:[DHBleCentralManager currentBindedUUID]];
+        }
         [DHBleCentralManager shareInstance].connectDelegate = self;
         [DHBleCentralManager checkAndAutoReconnectDevice];
         [self ok:result extra:nil];
@@ -131,7 +139,9 @@ typedef void (^FlutterResult)(id _Nullable result);
         if (fileData == nil) {
             [self fail:result code:-1 msg:@"ota file not found"];
         } else {
+            NSUInteger generation = self.bindingGeneration;
             [DHBleCommand ringOtaWithFileData:fileData block:^(int code, CGFloat progress, id data) {
+                if (generation != self.bindingGeneration) return;
                 [self fire:@"rwfit:otaProgress" data:@{@"progress": @(progress)}];
                 if (progress >= 1.0f && code == 0) {
                     [self fire:@"rwfit:otaFinish" data:@{}];
@@ -244,8 +254,19 @@ typedef void (^FlutterResult)(id _Nullable result);
         self.forwardHealthSyncEvents = NO;
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"unbind"]) {
+        self.bindingCleared = YES;
+        self.bindingGeneration++;
+        [self clearFunctionMenu];
+        self.expectedUUID = nil;
+        [self finishScanIfNeeded];
+        [self.discoveredDevices removeAllObjects];
+        DHBleCentralManager *manager = [DHBleCentralManager shareInstance];
+        manager.isAutoReconnecting = NO;
+        [manager.reconnectTimeoutTimer invalidate];
+        manager.reconnectTimeoutTimer = nil;
         [DHBleCentralManager setBindedStatus:NO];
         [DHBleCentralManager disconnectDevice];
+        [self fire:@"rwfit:connectState" data:@{@"state": @"disconnected"}];
         [self ok:result extra:nil];
     } else if ([m isEqualToString:@"controlTakePhoto"]) {
         [DHBleCommand controlCamera:[args[@"state"] integerValue] block:^(int code, id data) {
@@ -441,6 +462,7 @@ typedef void (^FlutterResult)(id _Nullable result);
     }
     else if ([m isEqualToString:@"startHeartRateCalibration"]) {
         __block BOOL replied = NO;
+        NSUInteger generation = self.bindingGeneration;
         [DHBleCommand startFactoryTest:0x15 block:^(int code, id data) {
             if (code != 0) {
                 if (!replied) {
@@ -449,7 +471,7 @@ typedef void (^FlutterResult)(id _Nullable result);
                 }
                 return;
             }
-            if ([data isKindOfClass:[NSDictionary class]]) {
+            if (generation == self.bindingGeneration && [data isKindOfClass:[NSDictionary class]]) {
                 NSDictionary *factoryResult = (NSDictionary *)data;
                 [self fire:@"rwfit:heartRateCalibration" data:@{
                     @"testMode": factoryResult[@"testMode"] ?: @0,
@@ -460,19 +482,6 @@ typedef void (^FlutterResult)(id _Nullable result);
                 replied = YES;
                 [self ok:result extra:nil];
             }
-        }];
-    }
-    else if ([m isEqualToString:@"getFallDetect"]) {
-        [DHBleCommand getFallDetect:^(int code, id data) {
-            [self handleCode:code result:result successBlock:^{
-                [self ok:result extra:@{@"enabled": @([data integerValue] == 1)}];
-            }];
-        }];
-    }
-    else if ([m isEqualToString:@"setFallDetect"]) {
-        UInt8 enabled = [args[@"enabled"] boolValue] ? 1 : 0;
-        [DHBleCommand setFallDetect:enabled block:^(int code, id data) {
-            [self simple:code result:result action:@"setFallDetect"];
         }];
     }
     else if ([m isEqualToString:@"getCountReminderInterval"]) {
@@ -587,8 +596,6 @@ RWFIT_METHOD1(setBloodOxygenAlert)
 RWFIT_METHOD0(getVibrationInterval)
 RWFIT_METHOD1(setVibrationInterval)
 RWFIT_METHOD0(startHeartRateCalibration)
-RWFIT_METHOD0(getFallDetect)
-RWFIT_METHOD1(setFallDetect)
 RWFIT_METHOD0(getCountReminderInterval)
 RWFIT_METHOD1(setCountReminderInterval)
 RWFIT_METHOD1(controlSensorRaw)
@@ -624,6 +631,25 @@ RWFIT_METHOD0(getNotificationSwitch)
 #undef RWFIT_METHOD0
 #undef RWFIT_METHOD1
 
+- (void)clearFunctionMenu {
+    self.disconnected = YES;
+    self.deviceFuncModel = nil;
+}
+
+- (void)beginConnectionWithUUID:(NSString *)uuid {
+    self.bindingGeneration++;
+    self.expectedUUID = uuid;
+    self.deviceFuncModel = nil;
+    self.disconnected = NO;
+    self.bindingCleared = NO;
+}
+
+- (BOOL)acceptsPeripheralUUID:(NSString *)uuid {
+    NSString *expected = self.expectedUUID;
+    return !self.bindingCleared && (!expected.length || !uuid.length ||
+        [expected caseInsensitiveCompare:uuid] == NSOrderedSame);
+}
+
 - (void)connectDevice:(NSDictionary *)args result:(FlutterResult)result {
     self.scanning = NO;
     [self cancelScanTimeout];
@@ -635,6 +661,7 @@ RWFIT_METHOD0(getNotificationSwitch)
         [self fail:result code:-1 msg:@"device not in scan cache; call startScan() first, or use reconnectDevice()"];
         return;
     }
+    [self beginConnectionWithUUID:model.peripheral.identifier.UUIDString ?: model.uuid];
     [DHBleCentralManager shareInstance].connectDelegate = self;
     [self fire:@"rwfit:connectState" data:@{
         @"state": @"connecting",
@@ -666,12 +693,16 @@ RWFIT_METHOD0(getNotificationSwitch)
 }
 
 - (void)centralManagerDidConnectPeripheral:(CBPeripheral *)peripheral {
+    if (![self acceptsPeripheralUUID:peripheral.identifier.UUIDString]) return;
+    self.disconnected = NO;
     self.scanning = NO;
     [self cancelScanTimeout];
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"connected" peripheral:peripheral extra:nil]];
 }
 
 - (void)centralManagerDidFunctionMenu:(DeviceFuncV2Model *)deviceFuncModel peripheral:(DHPeripheralModel *)peripheral {
+    NSString *uuid = peripheral.peripheral.identifier.UUIDString ?: peripheral.uuid;
+    if (self.disconnected || ![self acceptsPeripheralUUID:uuid]) return;
     self.deviceFuncModel = deviceFuncModel;
     [self fire:@"rwfit:functionMenu" data:@{
         @"state": @"ready",
@@ -684,12 +715,16 @@ RWFIT_METHOD0(getNotificationSwitch)
 
 - (void)centralManagerDidDisconnectPeripheral:(CBPeripheral *)peripheral reason:(DHBleDisconnectReason)reason {
     (void)reason;
+    if (![self acceptsPeripheralUUID:peripheral.identifier.UUIDString]) return;
+    [self clearFunctionMenu];
     self.scanning = NO;
     [self cancelScanTimeout];
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"disconnected" peripheral:peripheral extra:nil]];
 }
 
 - (void)centralManagerDidFailedPeripheral:(CBPeripheral *)peripheral {
+    if (![self acceptsPeripheralUUID:peripheral.identifier.UUIDString]) return;
+    [self clearFunctionMenu];
     self.scanning = NO;
     [self cancelScanTimeout];
     [self fire:@"rwfit:connectState" data:[self connectStatePayload:@"failed" peripheral:peripheral extra:@{@"reason": @"unknown"}]];
@@ -700,7 +735,13 @@ RWFIT_METHOD0(getNotificationSwitch)
 - (void)fire:(NSString *)name data:(NSDictionary *)data {
     NSMutableDictionary *d = data ? [data mutableCopy] : [NSMutableDictionary dictionary];
     d[@"event"] = name;
+    NSUInteger generation = self.bindingGeneration;
+    BOOL deviceEvent = ![name hasPrefix:@"rwfit:scan"] && ![name isEqualToString:@"rwfit:bluetoothState"];
+    BOOL disconnected = [name isEqualToString:@"rwfit:connectState"] && [data[@"state"] isEqualToString:@"disconnected"];
     dispatch_async(dispatch_get_main_queue(), ^{
+        // 解绑或切换设备后，丢弃仍在主队列等待转发的旧事件。
+        if (deviceEvent && (generation != self.bindingGeneration || (self.bindingCleared && !disconnected))) return;
+        if (self.disconnected && [name isEqualToString:@"rwfit:functionMenu"]) return;
         if ([name isEqualToString:@"rwfit:bluetoothState"]) [self emitOnBluetoothState:d];
         else if ([name isEqualToString:@"rwfit:scanResult"]) [self emitOnScanResult:d];
         else if ([name isEqualToString:@"rwfit:scanFinish"]) [self emitOnScanFinish:d];
@@ -793,8 +834,8 @@ RWFIT_METHOD0(getNotificationSwitch)
                    name:BluetoothNotificationCameraTakePicture object:nil];
     [center addObserver:self selector:@selector(handleWorkoutRealtimeData:)
                    name:BluetoothNotificationRingRuningData object:nil];
-    [center addObserver:self selector:@selector(handleTouchEvent:)
-                   name:BluetoothNotificationTouchEvent object:nil];
+    [center addObserver:self selector:@selector(handleProtocolPush:)
+                   name:BluetoothNotificationProtocolPush object:nil];
     [center addObserver:self selector:@selector(handleSensorRawData:)
                    name:BluetoothNotificationSensorRawData object:nil];
     [center addObserver:self selector:@selector(handleSensorRawStopped:)
@@ -822,7 +863,6 @@ RWFIT_METHOD0(getNotificationSwitch)
         case BLE_KEY_APP_REAL_TIME_BP_DATA:           dataType = 4;  break;
         case BLE_KEY_APP_REAL_TIME_STRESS_DATA:       dataType = 8;  break;
         case BLE_KEY_APP_REAL_BLOOD_SUGAR_DATA:       dataType = 9;  break;
-        case BLE_KEY_APP_REAL_TIME_MUSLIM_COUNT:      dataType = 10; break;
         case BLE_KEY_APP_REAL_TIME_TEMPERATURE_DATA:  dataType = 11; break;
         case BLE_KEY_APP_REAL_TIME_HRV_DATA:          dataType = 13; break;
         default: return;
@@ -860,9 +900,22 @@ RWFIT_METHOD0(getNotificationSwitch)
     }];
 }
 
-- (void)handleTouchEvent:(NSNotification *)notification {
-    NSDictionary *data = notification.userInfo ?: @{};
+- (void)handleProtocolPush:(NSNotification *)notification {
+    NSUInteger type = [notification.userInfo[@"dataType"] unsignedIntegerValue];
+    NSDictionary *data = notification.userInfo[@"dataValue"];
+    if (![data isKindOfClass:NSDictionary.class]) return;
+    // SDK 同时发送健康通知和设备推送，赞念计数只从设备推送转发一次。
+    if (type == DHDevicePushTypeMuslimCount) {
+        NSNumber *count = data[@"value"];
+        if (![count isKindOfClass:NSNumber.class]) return;
+        NSNumber *timestamp = data[@"timestamp"];
+        if (![timestamp isKindOfClass:NSNumber.class]) timestamp = @((long long)[NSDate date].timeIntervalSince1970);
+        [self fire:@"rwfit:healthData" data:@{@"dataType": @10, @"dataValue": count, @"time": timestamp}];
+        return;
+    }
+    if (type != DHDevicePushTypeTouchEvent) return;
     NSInteger keyType = [data[@"keyType"] integerValue];
+    if (keyType == 2) return;
     NSInteger touchType = [data[@"touchType"] integerValue];
     [self fire:@"rwfit:touchEvent" data:@{
         @"keyType": @(keyType),
@@ -989,7 +1042,6 @@ RWFIT_METHOD0(getNotificationSwitch)
 }
 
 - (NSString *)touchActionForKeyType:(NSInteger)keyType touchType:(NSInteger)touchType {
-    if (keyType == 2) return @"fallDetected";
     if (keyType != 1) return @"unknown";
     switch (touchType) {
         case 1: return @"singleTap";
@@ -1151,8 +1203,9 @@ RWFIT_METHOD0(getNotificationSwitch)
 
 - (void)startHealthSync:(FlutterResult)result {
     self.forwardHealthSyncEvents = YES;
+    NSUInteger generation = self.bindingGeneration;
     [DHBleCommand startDataSyncing:^(int code, id data) {
-        if (!self.forwardHealthSyncEvents) return;
+        if (!self.forwardHealthSyncEvents || generation != self.bindingGeneration) return;
         if (code == 0) {
             // Android 原生仅在同步完成时回调 progress=100。iOS dataBlock 的
             // progress 是数据类型区分码，不能作为百分比透传；完成时统一发 100。
@@ -1162,7 +1215,7 @@ RWFIT_METHOD0(getNotificationSwitch)
             [self fire:@"rwfit:syncError" data:@{@"code": @(code)}];
         }
     } datablcok:^(int code, int progress, id data) {
-        if (!self.forwardHealthSyncEvents) return;
+        if (!self.forwardHealthSyncEvents || generation != self.bindingGeneration) return;
         if (code != 0) {
             [self fire:@"rwfit:syncError" data:@{@"code": @(code)}];
             return;
@@ -1294,16 +1347,17 @@ RWFIT_METHOD0(getNotificationSwitch)
     if (![model isKindOfClass:[DHAncsSetModel class]]) return @{};
     return @{
         @"isCall": @(model.isCall), @"isSMS": @(model.isSMS), @"isQQ": @(model.isQQ),
-        @"isWechat": @(model.isWechat), @"isWhatsapp": @(model.isWhatsapp), @"isMessenger": @(model.isMessenger),
-        @"isTwitter": @(model.isTwitter), @"isLinkedin": @(model.isLinkedin), @"isInstagram": @(model.isInstagram),
-        @"isFacebook": @(model.isFacebook), @"isLine": @(model.isLine), @"isWechatWork": @(model.isWechatWork),
-        @"isDingding": @(model.isDingding), @"isEmail": @(model.isEmail), @"isCalendar": @(model.isCalendar),
-        @"isViber": @(model.isViber), @"isSkype": @(model.isSkype), @"isKakaotalk": @(model.isKakaotalk),
-        @"isTumblr": @(model.isTumblr), @"isSnapchat": @(model.isSnapchat), @"isYoutube": @(model.isYoutube),
-        @"isPinterset": @(model.isPinterset), @"isTiktok": @(model.isTiktok), @"isGmail": @(model.isGmail),
+        @"isWechat": @(model.isWechat), @"isWhatsapp": @(model.isWhatsapp), @"isTwitter": @(model.isTwitter),
+        @"isLinkedin": @(model.isLinkedin), @"isInstagram": @(model.isInstagram), @"isFacebook": @(model.isFacebook),
+        @"isLine": @(model.isLine), @"isEmail": @(model.isEmail), @"isSkype": @(model.isSkype),
+        @"isKakaotalk": @(model.isKakaotalk), @"isYoutube": @(model.isYoutube), @"isGmail": @(model.isGmail),
         @"isJLSinaWeiBo": @(model.isJLSinaWeiBo), @"isJLBand": @(model.isJLBand), @"isJLTelegram": @(model.isJLTelegram),
         @"isJLBetween": @(model.isJLBetween), @"isJLNavercafe": @(model.isJLNavercafe), @"isJLNetflix": @(model.isJLNetflix),
-        @"isMax": @(model.isMax), @"isVkim": @(model.isVkim), @"isOther": @(model.isOther)
+        @"isMax": @(model.isMax), @"isVkim": @(model.isVkim), @"isRuMail": @(model.isRuMail),
+        @"isYandexMail": @(model.isYandexMail), @"isYandexTaxi": @(model.isYandexTaxi), @"isVkontakte": @(model.isVkontakte),
+        @"isWildberries": @(model.isWildberries), @"isOzon": @(model.isOzon), @"isMakc": @(model.isMakc),
+        @"isYandexMarket": @(model.isYandexMarket), @"isGosuslugi": @(model.isGosuslugi), @"isYandexFood": @(model.isYandexFood),
+        @"isOther": @(model.isOther)
     };
 }
 
@@ -1393,7 +1447,6 @@ RWFIT_METHOD0(getNotificationSwitch)
         @"isSupportSensorRawPPGRed": @([model isSupportSensorRawPPGRed]),
         @"isSupportSensorRawIR": @([model isSupportSensorRawIR]),
         @"isSupportSensorRawSleep": @([model isSupportSensorRawSleep]),
-        @"isSupportFallDetect": @([model isSupportFallDetect]),
         @"isSupportRecording": @([model isSupportRecording]),
         @"isFindDevice": @([model isFindDevice]),
         @"isTakePhoto": @([model isTakePhoto]),

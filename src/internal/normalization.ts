@@ -45,7 +45,6 @@ const touchActions = new Set<TouchAction>([
   'tripleTap',
   'longPress',
   'swing',
-  'fallDetected',
   'unknown',
 ]);
 

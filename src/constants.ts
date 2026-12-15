@@ -91,5 +91,4 @@ export type TouchAction =
   | 'tripleTap'
   | 'longPress'
   | 'swing'
-  | 'fallDetected'
   | 'unknown';

@@ -1,6 +1,6 @@
 {
   "name": "react-native-rwfit-ble",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "React Native TurboModule bridge for the RWFIT BLE SDK",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -22,6 +22,7 @@
     "react-native.config.js",
     "!ios/build",
     "!android/build",
+    "!android/src/test",
     "!android/app",
     "!android/gradle",
     "!android/gradlew",

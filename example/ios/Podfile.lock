@@ -1936,7 +1936,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - RwfitBle (0.0.7):
+  - RwfitBle (0.0.8):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2281,7 +2281,7 @@ SPEC CHECKSUMS:
   ReactCommon: 9002f006f571256348994183f7d4387aa7cf84e8
   ReactNativeDependencies: 2bd6854ade79bf1b60586d1ab7813a389df1b6bf
   RNDateTimePicker: 7b2738f1e595f83c14580a11c476872755c5befc
-  RwfitBle: 9783f2fa74785d42b81c30af90e5ec6c0f2f5209
+  RwfitBle: ef45505372c4bdc797dfa7b26e59fc0f616680eb
   Yoga: 9891cfb1c680f64de9c41b09e7453dea33454d2b
 
 PODFILE CHECKSUM: 32f66764e55946a2ebc883062565394cb8bed51a

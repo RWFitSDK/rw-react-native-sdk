@@ -526,7 +526,6 @@ const FeatureId = {
   alarmVibration: 'alarmVibration',
   vibrationInterval: 'vibrationInterval',
   countReminder: 'countReminder',
-  fallDetect: 'fallDetect',
   rememberSwitch: 'rememberSwitch',
   messageNotification: 'messageNotification',
   heartRateCalibration: 'heartRateCalibration',
@@ -557,7 +556,6 @@ const readableFeatureIds = new Set<string>([
   FeatureId.alarmVibration,
   FeatureId.vibrationInterval,
   FeatureId.countReminder,
-  FeatureId.fallDetect,
   FeatureId.rememberSwitch,
 ]);
 
@@ -778,13 +776,6 @@ function supportedSettings(
       id: FeatureId.countReminder,
       title: tr('计数提醒', 'Count reminder'),
       subtitle: tr('设置计数提醒间隔', 'Configure the count-reminder interval'),
-    });
-  }
-  if (capabilities.has(CapabilityKey.fallDetect)) {
-    add({
-      id: FeatureId.fallDetect,
-      title: tr('跌落提醒', 'Fall detection'),
-      subtitle: tr('开启或关闭跌落检测', 'Enable or disable fall detection'),
     });
   }
   if (capabilities.has(CapabilityKey.muslimSwitch)) {
@@ -1189,12 +1180,6 @@ async function executeSetting(id: string, ctx: ExecuteContext): Promise<void> {
           ? tr('已关闭', 'Off')
           : tr(`${minutes} 分钟`, `${minutes} min`);
       },
-    },
-    [FeatureId.fallDetect]: {
-      labels: [tr('关闭', 'Off'), tr('开启', 'On')],
-      values: [false, true],
-      run: value => RwfitBle.setFallDetect(value),
-      read: async () => switchText(await RwfitBle.getFallDetect(), tr),
     },
     [FeatureId.rememberSwitch]: {
       labels: [tr('关闭', 'Off'), tr('开启', 'On')],

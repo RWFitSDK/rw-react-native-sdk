@@ -63,8 +63,6 @@ export interface Spec extends TurboModule {
   getVibrationInterval(): Promise<NativeResult>;
   setVibrationInterval(args: CodegenTypes.UnsafeObject): Promise<NativeResult>;
   startHeartRateCalibration(): Promise<NativeResult>;
-  getFallDetect(): Promise<NativeResult>;
-  setFallDetect(args: CodegenTypes.UnsafeObject): Promise<NativeResult>;
   getCountReminderInterval(): Promise<NativeResult>;
   setCountReminderInterval(args: CodegenTypes.UnsafeObject): Promise<NativeResult>;
   controlSensorRaw(args: CodegenTypes.UnsafeObject): Promise<NativeResult>;

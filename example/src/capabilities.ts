@@ -30,7 +30,6 @@ export const CapabilityKey = {
   sensorRawPpgRed: 'isSupportSensorRawPPGRed',
   sensorRawIr: 'isSupportSensorRawIR',
   sensorRawSleep: 'isSupportSensorRawSleep',
-  fallDetect: 'isSupportFallDetect',
   findDevice: 'isFindDevice',
   takePhoto: 'isTakePhoto',
   ledLight: 'isLedLight',

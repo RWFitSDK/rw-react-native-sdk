@@ -98,7 +98,9 @@ public class RWFitCallbackManager implements ScanDeviceCallback,
     @Override
     public void onRingConnectFailed(BleDevice device, RingBleError reason) {
         JSONObject data = new JSONObject();
-        data.put("state", "failed");
+        boolean disconnected = reason == RingBleError.MANUAL_DISCONNECT
+                || reason == RingBleError.DISCONNECTED;
+        data.put("state", disconnected ? "disconnected" : "failed");
         data.put("reason", reason != null ? reason.name() : "unknown");
         if (device != null) {
             data.put("name", device.getBleName());

@@ -108,12 +108,19 @@ export function ScanPage({ onBack }: { onBack: () => void }) {
       setScanning(false);
     });
     const connectStateSub = RwfitBle.onConnectState(event => {
-      if (event.state !== 'failed' || !connectingRef.current) {
+      if (
+        !connectingRef.current ||
+        (event.state !== 'failed' && event.state !== 'disconnected')
+      ) {
         return;
       }
       clearConnectTimeout();
       connectingRef.current = undefined;
       setConnecting(undefined);
+      if (event.state === 'disconnected') {
+        setError(tr('设备已断开连接', 'Device disconnected'));
+        return;
+      }
       setError(
         `${tr('连接失败', 'Connection failed')}: ${
           event.reason ?? tr('请重试', 'Try again')
@@ -294,9 +301,16 @@ function DeviceRow({
         <Text numberOfLines={1} style={styles.deviceName}>
           {device.name || tr('(未命名)', '(Unnamed)')}
         </Text>
-        <Text numberOfLines={1} style={styles.deviceId}>
-          {device.uuid || device.mac || '-'}
-        </Text>
+        {device.mac || !device.uuid ? (
+          <Text numberOfLines={1} style={styles.deviceId}>
+            {device.mac || '-'}
+          </Text>
+        ) : null}
+        {device.uuid ? (
+          <Text numberOfLines={1} ellipsizeMode="middle" style={styles.deviceId}>
+            {device.uuid}
+          </Text>
+        ) : null}
       </View>
       {connecting ? (
         <Text style={styles.deviceRssi}>{tr('连接中…', 'Connecting…')}</Text>

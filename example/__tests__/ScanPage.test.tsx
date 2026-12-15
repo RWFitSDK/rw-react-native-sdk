@@ -35,6 +35,8 @@ test('waits for the function menu before closing after connect', async () => {
   const row = renderer!.root.findByProps({
     accessibilityLabel: 'Ring, AA:BB, -40 dBm',
   });
+  expect(row.findByProps({ children: device.mac })).toBeTruthy();
+  expect(row.findByProps({ children: device.uuid })).toBeTruthy();
   await ReactTestRenderer.act(async () => row.props.onPress());
 
   expect(RwfitBle.connect).toHaveBeenCalledWith(device);
@@ -52,5 +54,23 @@ test('waits for the function menu before closing after connect', async () => {
   );
   expect(onBack).toHaveBeenCalledTimes(1);
 
+  await ReactTestRenderer.act(async () => renderer!.unmount());
+});
+
+test('shows the available scan identifier when only one is returned', async () => {
+  const { RwfitBle } = jest.requireMock('react-native-rwfit-ble');
+  let renderer: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    renderer = ReactTestRenderer.create(<ScanPage onBack={jest.fn()} />);
+  });
+  const calls = RwfitBle.onScanResult.mock.calls;
+  const scanResult = calls[calls.length - 1][0];
+  await ReactTestRenderer.act(async () => {
+    scanResult({ name: 'Ring A', mac: '', uuid: 'ring-2', rssi: -45 });
+    scanResult({ name: 'Ring B', mac: 'AA:BB:CC:DD:EE:FF', rssi: -50 });
+  });
+  expect(renderer!.root.findByProps({ children: 'ring-2' })).toBeTruthy();
+  expect(renderer!.root.findByProps({ children: 'AA:BB:CC:DD:EE:FF' })).toBeTruthy();
+  expect(renderer!.root.findAllByProps({ children: '-' })).toHaveLength(0);
   await ReactTestRenderer.act(async () => renderer!.unmount());
 });

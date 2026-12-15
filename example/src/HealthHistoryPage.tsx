@@ -58,7 +58,7 @@ export function HealthHistoryPage({ controller, definition, onBack }: Props) {
       } else {
         await RwfitBle.startRealtimeMeasure(metric);
       }
-      setMeasuring(current => !current);
+      setMeasuring(!measuring);
     } catch (error) {
       Alert.alert(tr('提示', 'Notice'), String(error));
     } finally {

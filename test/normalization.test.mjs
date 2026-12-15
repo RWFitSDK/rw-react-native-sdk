@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {HealthType} from '../lib/module/constants.js';
 
 import {
   normalizeAlarmsResult,
@@ -7,6 +8,7 @@ import {
   normalizeFirmwareInfo,
   normalizeHeartRateAlertConfig,
   normalizeLedLevel,
+  normalizeRealtimeData,
   normalizeScheduleToggle,
   normalizeTimedConfigResult,
   normalizeVibrationConfig,
@@ -162,4 +164,15 @@ test('alarm normalization preserves opaque alarm IDs without applying a public r
       ]),
     TypeError,
   );
+});
+
+test('count pushes retain the public realtime type and timestamps', () => {
+  const data = normalizeRealtimeData({dataType: 10, dataValue: 27, time: 1780000000});
+  assert.deepEqual(data, {
+    type: HealthType.MuslimCount,
+    value: 27,
+    diastolic: undefined,
+    timestampSec: 1780000000,
+    timestampMs: 1780000000000,
+  });
 });

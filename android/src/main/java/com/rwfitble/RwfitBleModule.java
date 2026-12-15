@@ -19,6 +19,7 @@ import com.alibaba.fastjson.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -30,12 +31,15 @@ import com.example.blesdk.bean.function.*;
 import com.example.blesdk.bean.sync.*;
 import com.example.blesdk.ble.ScanBleService;
 import com.example.blesdk.ble.bean.BleDevice;
+import com.example.blesdk.blering.DevicePushType;
+import com.example.blesdk.blering.HealthMonitorType;
+import com.example.blesdk.blering.OnDevicePushListener;
 import com.example.blesdk.callback.OnFileTransferCallback;
 import com.example.blesdk.callback.data.*;
 import com.example.blesdk.callback.status.*;
 import com.example.blesdk.utils.BlueToothUtils;
 import com.example.blesdk.utils.BleActivityMode;
-import com.example.blesdk.utils.CmdConstants;
+import com.example.blesdk.utils.Constants;
 import com.example.blesdk.utils.WorkoutControlType;
 
 import com.facebook.react.bridge.Arguments;
@@ -52,7 +56,13 @@ import com.facebook.react.bridge.WritableMap;
 public class RwfitBleModule extends NativeRwfitBleSpec {
 
     private static final String TAG = "RwfitBleModule";
-    private static final String PLUGIN_VERSION = "0.0.7";
+    private static final String PLUGIN_VERSION = "0.0.8";
+
+    private static final int UNBIND_COMMAND_ID = 0x0301;
+
+    // 解绑后置空，使旧设备已排队的功能表等事件失效，直至下一次连接。
+    private volatile Object bindingToken = new Object();
+    private volatile Reply unbindWaitingForDisconnect;
 
     private Activity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -65,15 +75,17 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
 
     public static final String NAME = NativeRwfitBleSpec.NAME;
 
+    private final RealtimeMeasurements measurements = new RealtimeMeasurements(
+            (state, code, callback) -> DHBleSdk.INSTANCE.controlOpen(state, code, callback),
+            this::fireEvent);
+
     // 长期订阅引用（切换/重设时先 dispose 旧的，避免事件叠加）
-    private HealthDataBroCallback realtimeDataCallback;
-    private HealthDataControlCallback realtimeMeasureStateCallback;
     private SportDataPushCallback workoutRealtimeCallback;
     private TakePhotoCallback takePhotoEventCallback;
     private MusicPushSettingCallback musicControlEventCallback;
     private CallRemindCallback callControlEventCallback;
     private HrBoActualReminderCallback healthAlertEventCallback;
-    private TouchEventCallback touchEventCallback;
+    private OnDevicePushListener devicePushListener;
     private FactoryTestCallback factoryTestCallback;
     private SensorRawDataCallback sensorRawDataCallback;
     private SensorRawControlCallback sensorRawControlCallback;
@@ -86,6 +98,7 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
 
     @Override
     public void invalidate() {
+        measurements.invalidate();
         unregisterBluetoothStateReceiver();
         disposePersistentCallbacks();
         RWFitCallbackManager.getInstance().setPlugin(null);
@@ -223,22 +236,22 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
                 case "setWorkoutRealtimeEnabled": setWorkoutRealtimeEnabled(call, result); break;
                 case "getWorkoutReports": getWorkoutReports(result); break;
                 // ---- 全天检测 ----
-                case "getTimedHeartRate": getTimed(result, "hr"); break;
-                case "setTimedHeartRate": setTimed(call, result, "hr"); break;
-                case "getTimedBloodOxygen": getTimed(result, "bo"); break;
-                case "setTimedBloodOxygen": setTimed(call, result, "bo"); break;
-                case "getTimedHRV": getTimed(result, "hrv"); break;
-                case "setTimedHRV": setTimed(call, result, "hrv"); break;
-                case "getTimedStress": getTimed(result, "stress"); break;
-                case "setTimedStress": setTimed(call, result, "stress"); break;
-                case "getTimedBloodSugar": getTimed(result, "sugar"); break;
-                case "setTimedBloodSugar": setTimed(call, result, "sugar"); break;
-                case "getTimedBloodPressure": getTimed(result, "bp"); break;
-                case "setTimedBloodPressure": setTimed(call, result, "bp"); break;
-                case "getTimedBodyTemperature": getTimed(result, "temp"); break;
-                case "setTimedBodyTemperature": setTimed(call, result, "temp"); break;
-                case "getTimedPPG": getTimed(result, "ppg"); break;
-                case "setTimedPPG": setTimed(call, result, "ppg"); break;
+                case "getTimedHeartRate": getTimed(result, HealthMonitorType.HEART_RATE); break;
+                case "setTimedHeartRate": setTimed(call, result, HealthMonitorType.HEART_RATE); break;
+                case "getTimedBloodOxygen": getTimed(result, HealthMonitorType.BLOOD_OXYGEN); break;
+                case "setTimedBloodOxygen": setTimed(call, result, HealthMonitorType.BLOOD_OXYGEN); break;
+                case "getTimedHRV": getTimed(result, HealthMonitorType.HRV); break;
+                case "setTimedHRV": setTimed(call, result, HealthMonitorType.HRV); break;
+                case "getTimedStress": getTimed(result, HealthMonitorType.STRESS); break;
+                case "setTimedStress": setTimed(call, result, HealthMonitorType.STRESS); break;
+                case "getTimedBloodSugar": getTimed(result, HealthMonitorType.BLOOD_SUGAR); break;
+                case "setTimedBloodSugar": setTimed(call, result, HealthMonitorType.BLOOD_SUGAR); break;
+                case "getTimedBloodPressure": getTimed(result, HealthMonitorType.BLOOD_PRESSURE); break;
+                case "setTimedBloodPressure": setTimed(call, result, HealthMonitorType.BLOOD_PRESSURE); break;
+                case "getTimedBodyTemperature": getTimed(result, HealthMonitorType.BODY_TEMPERATURE); break;
+                case "setTimedBodyTemperature": setTimed(call, result, HealthMonitorType.BODY_TEMPERATURE); break;
+                case "getTimedPPG": getTimed(result, HealthMonitorType.PPG); break;
+                case "setTimedPPG": setTimed(call, result, HealthMonitorType.PPG); break;
                 // ---- 闹钟 ----
                 case "getAlarm": getAlarm(result); break;
                 case "setAlarm": setAlarm(call, result); break;
@@ -276,8 +289,6 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
                 case "getVibrationInterval": getVibrationInterval(result); break;
                 case "setVibrationInterval": setVibrationInterval(call, result); break;
                 case "startHeartRateCalibration": startHeartRateCalibration(result); break;
-                case "getFallDetect": getFallDetect(result); break;
-                case "setFallDetect": setFallDetect(call, result); break;
                 case "getCountReminderInterval": getCountReminderInterval(result); break;
                 case "setCountReminderInterval": setCountReminderInterval(call, result); break;
                 // ---- 传感器原始数据 ----
@@ -349,8 +360,6 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
     @Override public void getVibrationInterval(Promise p) { call("getVibrationInterval", p); }
     @Override public void setVibrationInterval(ReadableMap a, Promise p) { call("setVibrationInterval", a, p); }
     @Override public void startHeartRateCalibration(Promise p) { call("startHeartRateCalibration", p); }
-    @Override public void getFallDetect(Promise p) { call("getFallDetect", p); }
-    @Override public void setFallDetect(ReadableMap a, Promise p) { call("setFallDetect", a, p); }
     @Override public void getCountReminderInterval(Promise p) { call("getCountReminderInterval", p); }
     @Override public void setCountReminderInterval(ReadableMap a, Promise p) { call("setCountReminderInterval", a, p); }
     @Override public void controlSensorRaw(ReadableMap a, Promise p) { call("controlSensorRaw", a, p); }
@@ -401,6 +410,10 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
     }
 
     private boolean connectDevice(MethodCall call, Reply result) {
+        if (unbindWaitingForDisconnect != null) {
+            result.error(-1, "waiting for unbind to disconnect");
+            return false;
+        }
         String mac = s(call, "mac");
         if (mac.trim().isEmpty()) {
             result.error(-1, "mac is required on Android");
@@ -410,6 +423,7 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
         device.setBleName(s(call, "name"));
         device.setBleMac(mac);
         device.setBleRssi(i(call, "rssi"));
+        bindingToken = new Object();
         DHBleSdk.INSTANCE.setConnectBleCallback(cb());
         DHBleSdk.INSTANCE.connectDeviceWithModel(device);
         return true;
@@ -532,8 +546,7 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
                     event.put("duration", asInt(data.gettActivityTime()));
                     event.put("steps", asInt(data.gettActivitySteps()));
                     event.put("distance", asInt(data.gettActivityDistance()));
-                    // 当前 Android AAR 未除协议的 10 倍缩放，先在桥接层与 iOS 对齐。
-                    event.put("calorie", asInt(data.gettActivityCalorie()) / 10);
+                    event.put("calorie", asInt(data.gettActivityCalorie()));
                     event.put("heartRate", asInt(data.gettActivityHr()));
                     // Android SportDataPushCallback 对应 iOS 的 BLE_KEY_APP_WORKOUT_DATA。
                     event.put("dataType", 0x0223);
@@ -543,8 +556,8 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
             DHBleSdk.INSTANCE.subscribeData(workoutRealtimeCallback);
         }
 
-        DHBleSdk.INSTANCE.subscribeData(new SportDataPushCallback() {
-            @Override public void onResult(SportDataPushBean data) {}
+        // The command acknowledgement is separate from the realtime data stream.
+        DHBleSdk.INSTANCE.setExerciseMore(enabled ? 1 : 0, new CustomStatusCallback() {
             @Override public void onFail(int errorCode) {
                 result.error(errorCode, "setWorkoutRealtimeEnabled failed");
                 DHBleSdk.INSTANCE.dispose(this);
@@ -554,7 +567,6 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
                 DHBleSdk.INSTANCE.dispose(this);
             }
         });
-        DHBleSdk.INSTANCE.setExerciseMore(enabled ? 1 : 0);
     }
 
     private void getWorkoutReports(final Reply result) {
@@ -562,6 +574,11 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
             @Override public void onSuccess() {}
 
             @Override public void onFail(int errorCode) {
+                // 201 is the SDK's empty response when no workout reports are stored.
+                if (errorCode == 201) {
+                    onResult(Collections.emptyList());
+                    return;
+                }
                 result.error(errorCode, "getWorkoutReports failed");
                 DHBleSdk.INSTANCE.dispose(this);
             }
@@ -595,14 +612,11 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
         report.put("duration", item.getExerciseTime());
         report.put("step", item.getStep());
         report.put("distance", item.getDistance());
-        // 当前 Android AAR 保留协议原始 10 倍值；Flutter 对外按 iOS 的 Cal 返回。
-        report.put("calorie", item.getCalorie() / 10);
+        report.put("calorie", item.getCalorie());
         report.put("height", item.getHeight());
         report.put("pressure", item.getBarometricPressure());
         report.put("cadence", item.getCadence());
-        // AAR 按大端整数读取了线序中的小端 IEEE-754 float，先反转字节再按位还原。
-        report.put("speed", (double) Float.intBitsToFloat(
-                Integer.reverseBytes(item.getSpeed())));
+        report.put("speed", (double) item.getSpeed());
         report.put("pace", item.getPace());
         report.put("averageHeartRate", item.getAverageHr());
         report.put("maxHeartRate", item.getMaxHr());
@@ -666,37 +680,12 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
         return result;
     }
 
-    private void controlHealthData(MethodCall call, final Reply result) {
-        String keyName = call.argument("key");
+    private void controlHealthData(MethodCall call, Reply result) {
         int state = i(call, "state");
-
-        byte key;
-        switch (keyName != null ? keyName : "") {
-            case "JL_HR_DATA_TRANSFER_KEY": key = CmdConstants.JL_HR_DATA_TRANSFER_KEY; break;
-            case "JL_BO_DATA_TRANSFER_KEY": key = CmdConstants.JL_BO_DATA_TRANSFER_KEY; break;
-            case "JL_HRV_DATA_TRANSFER_KEY": key = CmdConstants.JL_HRV_DATA_TRANSFER_KEY; break;
-            case "JL_PRESSURE_DATA_TRANSFER_KEY": key = CmdConstants.JL_PRESSURE_DATA_TRANSFER_KEY; break;
-            case "JL_BLOODSUGAR_DATA_TRANSFER_KEY": key = CmdConstants.JL_BLOODSUGAR_DATA_TRANSFER_KEY; break;
-            case "JL_BP_DATA_TRANSFER_KEY": key = CmdConstants.JL_BP_DATA_TRANSFER_KEY; break;
-            case "JL_TEMP_DATA_TRANSFER_KEY": key = CmdConstants.JL_TEMP_DATA_TRANSFER_KEY; break;
-            default:
-                result.error(-1, "unknown key: " + keyName);
-                return;
-        }
-
-        DHBleSdk.INSTANCE.subscribeData(new HealthDataControlCallback() {
-            @Override public void onSuccess() {
-                result.success(success());
-                DHBleSdk.INSTANCE.dispose(this);
-            }
-            @Override public void onResult(Integer data) {}
-            @Override public void onFail(int errorCode) {
-                result.error(errorCode, "controlHealthData failed");
-                DHBleSdk.INSTANCE.dispose(this);
-            }
+        measurements.control(s(call, "key"), state, code -> {
+            if (code == 0) result.success(success());
+            else result.error(code, state == 1 ? "controlHealthData failed" : "controlHealthData stop failed");
         });
-
-        DHBleSdk.INSTANCE.controlHealthDataJL(key, (byte) state);
     }
 
     private void controlFindDevice(final Reply result) {
@@ -882,17 +871,70 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
     }
 
     private void unbind(final Reply result) {
+        final Object binding = bindingToken;
+        if (!DHBleSdk.INSTANCE.isBleConnected()) {
+            finishUnbind(binding, result);
+            return;
+        }
         DHBleSdk.INSTANCE.subscribeStatus(new CommonStatusCallback() {
+            private boolean completed;
+
             @Override public void onSuccess(int msgId) {
-                result.success(success());
-                DHBleSdk.INSTANCE.dispose(this);
+                complete(msgId, 0);
             }
+
             @Override public void onFail(int msgId, int errorCode) {
-                result.error(errorCode, "unbind failed");
+                complete(msgId, errorCode);
+            }
+
+            private synchronized void complete(int msgId, int errorCode) {
+                if (msgId != UNBIND_COMMAND_ID || completed) return;
+                completed = true;
                 DHBleSdk.INSTANCE.dispose(this);
+                if (errorCode == 0 || errorCode == Constants.ERROR_DEVICE_UN_CONNECT) {
+                    finishUnbind(binding, result);
+                } else {
+                    result.error(errorCode, "unbind failed");
+                }
             }
         });
         DHBleSdk.INSTANCE.unbindJL();
+    }
+
+    private void finishUnbind(Object binding, Reply result) {
+        main.post(() -> {
+            if (binding != bindingToken || unbindWaitingForDisconnect != null) {
+                result.error(-1, "binding changed during unbind");
+                return;
+            }
+            // 解绑指令的 ACK 不会释放 GATT。离线时也要取消尚未完成的重连。
+            boolean connected = DHBleSdk.INSTANCE.isBleConnected();
+            if (connected) unbindWaitingForDisconnect = result;
+            bindingToken = null;
+            try {
+                DHBleSdk.INSTANCE.disconnect();
+            } catch (RuntimeException e) {
+                bindingToken = binding;
+                unbindWaitingForDisconnect = null;
+                result.error(-1, "disconnect failed after unbind");
+                return;
+            }
+            if (!connected) {
+                result.success(success());
+                return;
+            }
+            // 等待 SDK 完成断连再允许 Demo 重搜。SDK 自身的断连超时为 1.5 秒。
+            main.postDelayed(() -> {
+                if (unbindWaitingForDisconnect != result) return;
+                unbindWaitingForDisconnect = null;
+                if (DHBleSdk.INSTANCE.isBleConnected()) {
+                    if (bindingToken == null) bindingToken = binding;
+                    result.error(-1, "disconnect timed out after unbind");
+                } else {
+                    result.success(success());
+                }
+            }, 3000);
+        });
     }
 
     // ==================== 设备信息 ====================
@@ -974,7 +1016,6 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
         menu.put("isSupportSensorRawPPGRed", bean.isSupportSensorRawPPGRed());
         menu.put("isSupportSensorRawIR", bean.isSupportSensorRawIR());
         menu.put("isSupportSensorRawSleep", bean.isSupportSensorRawSleep());
-        menu.put("isSupportFallDetect", bean.isSupportFallDetect());
         menu.put("isSupportRecording", bean.isSupportRecording());
         menu.put("isFindDevice", bean.isFindDevice());
         menu.put("isTakePhoto", bean.isTakePhoto());
@@ -990,169 +1031,42 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
         return menu;
     }
 
-    // ==================== 全天检测（8 项共用 DrinkReminderBean）====================
+    // ==================== 全天检测 ====================
 
-    private DrinkReminderBean timedBean(MethodCall call) {
-        DrinkReminderBean bean = new DrinkReminderBean();
+    private void getTimed(Reply result, HealthMonitorType type) {
+        DHBleSdk.INSTANCE.getHealthMonitor(type, new ReminderSettingCallback() {
+            @Override public void onResult(DrinkReminderBean data) {
+                if (data == null) {
+                    result.error(-1, "getTimed returned no configuration");
+                    return;
+                }
+                Map<String, Object> config = success();
+                config.put("isOpen", data.isOpen());
+                config.put("duration", data.getRemindDuration());
+                config.put("startHour", 0);
+                config.put("startMin", 0);
+                config.put("endHour", 23);
+                config.put("endMin", 59);
+                result.success(config);
+            }
+            @Override public void onFail(int code) { result.error(code, "getTimed failed"); }
+            @Override public void onSuccess() {}
+        });
+    }
+
+    private void setTimed(MethodCall call, Reply result, HealthMonitorType type) {
+        HealthMonitorBean bean = new HealthMonitorBean();
         bean.setOpen(b(call, "isOpen"));
         bean.setRemindDuration(i(call, "duration"));
-        // 全天检测协议固定为 00:00–23:59，不透传调用方自定义时段。
         bean.setStartHour(0);
         bean.setStartMin(0);
         bean.setEndHour(23);
         bean.setEndMin(59);
-        return bean;
-    }
-
-    private void timedReply(Reply result, DrinkReminderBean d) {
-        if (d == null) return;
-        Map<String, Object> r = success();
-        r.put("isOpen", d.isOpen());
-        r.put("duration", d.getRemindDuration());
-        r.put("startHour", 0);
-        r.put("startMin", 0);
-        r.put("endHour", 23);
-        r.put("endMin", 59);
-        result.success(r);
-    }
-
-    private void getTimed(final Reply result, String type) {
-        switch (type) {
-            case "hr":
-                DHBleSdk.INSTANCE.subscribeData(new TimedHeartRateCallback() {
-                    @Override public void onResult(DrinkReminderBean d) { timedReply(result, d); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onFail(int e) { result.error(e, "getTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() {}
-                });
-                DHBleSdk.INSTANCE.getTimedHeartRateJL();
-                break;
-            case "bo":
-                DHBleSdk.INSTANCE.subscribeData(new TimedBloodOxygenCallback() {
-                    @Override public void onResult(DrinkReminderBean d) { timedReply(result, d); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onFail(int e) { result.error(e, "getTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() {}
-                });
-                DHBleSdk.INSTANCE.getTimedBloodOxygenJL();
-                break;
-            case "hrv":
-                DHBleSdk.INSTANCE.subscribeData(new TimedHrvCallback() {
-                    @Override public void onResult(DrinkReminderBean d) { timedReply(result, d); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onFail(int e) { result.error(e, "getTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() {}
-                });
-                DHBleSdk.INSTANCE.getTimedHRVJL();
-                break;
-            case "stress":
-                DHBleSdk.INSTANCE.subscribeData(new TimedStressCallback() {
-                    @Override public void onResult(DrinkReminderBean d) { timedReply(result, d); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onFail(int e) { result.error(e, "getTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() {}
-                });
-                DHBleSdk.INSTANCE.getTimedStressJL();
-                break;
-            case "sugar":
-                DHBleSdk.INSTANCE.subscribeData(new TimedBloodSugarCallback() {
-                    @Override public void onResult(DrinkReminderBean d) { timedReply(result, d); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onFail(int e) { result.error(e, "getTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() {}
-                });
-                DHBleSdk.INSTANCE.getTimedBloodSugarJL();
-                break;
-            case "bp":
-                DHBleSdk.INSTANCE.subscribeData(new TimedBloodPressureCallback() {
-                    @Override public void onResult(DrinkReminderBean d) { timedReply(result, d); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onFail(int e) { result.error(e, "getTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() {}
-                });
-                DHBleSdk.INSTANCE.getTimedBloodPressureJL();
-                break;
-            case "temp":
-                DHBleSdk.INSTANCE.subscribeData(new TimedBodyTemperatureCallback() {
-                    @Override public void onResult(DrinkReminderBean d) { timedReply(result, d); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onFail(int e) { result.error(e, "getTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() {}
-                });
-                DHBleSdk.INSTANCE.getTimedBodyTemperature();
-                break;
-            case "ppg":
-                DHBleSdk.INSTANCE.subscribeData(new TimedPPGCallback() {
-                    @Override public void onResult(DrinkReminderBean d) { timedReply(result, d); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onFail(int e) { result.error(e, "getTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() {}
-                });
-                DHBleSdk.INSTANCE.getTimedPPGJL();
-                break;
-        }
-    }
-
-    private void setTimed(MethodCall call, final Reply result, String type) {
-        DrinkReminderBean bean = timedBean(call);
-        switch (type) {
-            case "hr":
-                DHBleSdk.INSTANCE.subscribeData(new TimedHeartRateCallback() {
-                    @Override public void onResult(DrinkReminderBean d) {}
-                    @Override public void onFail(int e) { result.error(e, "setTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() { result.success(success()); DHBleSdk.INSTANCE.dispose(this); }
-                });
-                DHBleSdk.INSTANCE.setTimedHeartRateJL(bean);
-                break;
-            case "bo":
-                DHBleSdk.INSTANCE.subscribeData(new TimedBloodOxygenCallback() {
-                    @Override public void onResult(DrinkReminderBean d) {}
-                    @Override public void onFail(int e) { result.error(e, "setTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() { result.success(success()); DHBleSdk.INSTANCE.dispose(this); }
-                });
-                DHBleSdk.INSTANCE.setTimedBloodOxygenJL(bean);
-                break;
-            case "hrv":
-                DHBleSdk.INSTANCE.subscribeData(new TimedHrvCallback() {
-                    @Override public void onResult(DrinkReminderBean d) {}
-                    @Override public void onFail(int e) { result.error(e, "setTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() { result.success(success()); DHBleSdk.INSTANCE.dispose(this); }
-                });
-                DHBleSdk.INSTANCE.setTimedHRVJL(bean);
-                break;
-            case "stress":
-                DHBleSdk.INSTANCE.subscribeData(new TimedStressCallback() {
-                    @Override public void onResult(DrinkReminderBean d) {}
-                    @Override public void onFail(int e) { result.error(e, "setTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() { result.success(success()); DHBleSdk.INSTANCE.dispose(this); }
-                });
-                DHBleSdk.INSTANCE.setTimedStressJL(bean);
-                break;
-            case "sugar":
-                DHBleSdk.INSTANCE.subscribeData(new TimedBloodSugarCallback() {
-                    @Override public void onResult(DrinkReminderBean d) {}
-                    @Override public void onFail(int e) { result.error(e, "setTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() { result.success(success()); DHBleSdk.INSTANCE.dispose(this); }
-                });
-                DHBleSdk.INSTANCE.setTimedBloodSugarJL(bean);
-                break;
-            case "bp":
-                DHBleSdk.INSTANCE.subscribeData(new TimedBloodPressureCallback() {
-                    @Override public void onResult(DrinkReminderBean d) {}
-                    @Override public void onFail(int e) { result.error(e, "setTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() { result.success(success()); DHBleSdk.INSTANCE.dispose(this); }
-                });
-                DHBleSdk.INSTANCE.setTimedBloodPressureJL(bean);
-                break;
-            case "temp":
-                DHBleSdk.INSTANCE.subscribeData(new TimedBodyTemperatureCallback() {
-                    @Override public void onResult(DrinkReminderBean d) {}
-                    @Override public void onFail(int e) { result.error(e, "setTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() { result.success(success()); DHBleSdk.INSTANCE.dispose(this); }
-                });
-                DHBleSdk.INSTANCE.setTimedBodyTemperature(bean);
-                break;
-            case "ppg":
-                DHBleSdk.INSTANCE.subscribeData(new TimedPPGCallback() {
-                    @Override public void onResult(DrinkReminderBean d) {}
-                    @Override public void onFail(int e) { result.error(e, "setTimed failed"); DHBleSdk.INSTANCE.dispose(this); }
-                    @Override public void onSuccess() { result.success(success()); DHBleSdk.INSTANCE.dispose(this); }
-                });
-                DHBleSdk.INSTANCE.setTimedPPGJL(bean);
-                break;
-        }
+        DHBleSdk.INSTANCE.setHealthMonitor(type, bean, new ReminderSettingCallback() {
+            @Override public void onSuccess() { result.success(success()); }
+            @Override public void onFail(int code) { result.error(code, "setTimed failed"); }
+            @Override public void onResult(DrinkReminderBean data) {}
+        });
     }
 
     // ==================== 闹钟 ====================
@@ -1528,38 +1442,6 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
         DHBleSdk.INSTANCE.startFactoryTest(0x15);
     }
 
-    private void getFallDetect(final Reply result) {
-        DHBleSdk.INSTANCE.subscribeData(new FallDetectCallback() {
-            @Override public void onResult(Integer data) {
-                Map<String, Object> response = success();
-                response.put("enabled", data != null && data == 1);
-                result.success(response);
-                DHBleSdk.INSTANCE.dispose(this);
-            }
-            @Override public void onFail(int errorCode) {
-                result.error(errorCode, "getFallDetect failed");
-                DHBleSdk.INSTANCE.dispose(this);
-            }
-            @Override public void onSuccess() {}
-        });
-        DHBleSdk.INSTANCE.getFallDetect();
-    }
-
-    private void setFallDetect(MethodCall call, final Reply result) {
-        DHBleSdk.INSTANCE.subscribeData(new FallDetectCallback() {
-            @Override public void onResult(Integer data) {}
-            @Override public void onFail(int errorCode) {
-                result.error(errorCode, "setFallDetect failed");
-                DHBleSdk.INSTANCE.dispose(this);
-            }
-            @Override public void onSuccess() {
-                result.success(success());
-                DHBleSdk.INSTANCE.dispose(this);
-            }
-        });
-        DHBleSdk.INSTANCE.setFallDetect(b(call, "enabled"));
-    }
-
     private void getCountReminderInterval(final Reply result) {
         DHBleSdk.INSTANCE.subscribeData(new CountReminderIntervalCallback() {
             @Override public void onResult(Integer data) {
@@ -1667,6 +1549,7 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
     // ==================== 音乐控制（Android 专用，连接就绪后自动启用）====================
 
     void enableMusicControl() {
+        if (bindingToken == null) return;
         if (musicControlEventCallback != null) {
             DHBleSdk.INSTANCE.dispose(musicControlEventCallback);
             musicControlEventCallback = null;
@@ -1720,104 +1603,7 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
     }
 
-    private JSONObject buildRealtimeDataPayload(HealthDataSyncBean data) {
-        int dataType = data.getDataType();
-        JSONObject event = new JSONObject();
-        event.put("dataType", dataType);
-        switch (dataType) {
-            case 1:
-            case 13: {
-                List<HrPartData> list = data.getHrPartData();
-                if (list == null || list.isEmpty()) return null;
-                HrPartData last = list.get(list.size() - 1);
-                event.put("dataValue", last.getHr());
-                event.put("time", last.getTime());
-                return event;
-            }
-            case 3: {
-                List<BoPartData> list = data.getBoPartData();
-                if (list == null || list.isEmpty()) return null;
-                BoPartData last = list.get(list.size() - 1);
-                event.put("dataValue", last.getBo());
-                event.put("time", last.getTime());
-                return event;
-            }
-            case 4: {
-                List<BpPartData> list = data.getBpPartData();
-                if (list == null || list.isEmpty()) return null;
-                BpPartData last = list.get(list.size() - 1);
-                event.put("dataValue", last.getSp());
-                event.put("diastolic", last.getDp());
-                event.put("time", last.getTime());
-                return event;
-            }
-            case 8: {
-                List<PressurePartData> list = data.getPressurePartData();
-                if (list == null || list.isEmpty()) return null;
-                PressurePartData last = list.get(list.size() - 1);
-                event.put("dataValue", last.getPressure());
-                event.put("time", last.getTime());
-                return event;
-            }
-            case 9: {
-                // Android SDK 将实时血糖协议原始值（实际值 ×10）暂存在
-                // TempPartData；桥接层除以 10，与历史数据及 iOS 统一为实际值。
-                List<TempPartData> list = data.getTempPartData();
-                if (list == null || list.isEmpty()) return null;
-                TempPartData last = list.get(list.size() - 1);
-                event.put("dataValue", last.getTemp() / 10.0);
-                event.put("time", last.getTime());
-                return event;
-            }
-            case 10: {
-                MuslimCountItemBean item = data.getMuslimCountPartData();
-                if (item == null) return null;
-                event.put("dataValue", item.getCount());
-                event.put("time", item.getTimeMills());
-                return event;
-            }
-            case 11: {
-                List<TempPartData> list = data.getTempPartData();
-                if (list == null || list.isEmpty()) return null;
-                TempPartData last = list.get(list.size() - 1);
-                event.put("dataValue", last.getTemp() / 10.0);
-                event.put("time", last.getTime());
-                return event;
-            }
-            default:
-                return null;
-        }
-    }
-
     private void registerPersistentCallbacks() {
-        // HealthDataBroCallback 同时承载支持手动测量的健康数据，
-        // 以及设备主动上报的赞念计数（赞念计数本身不下发测量命令）。
-        if (realtimeDataCallback == null) {
-            realtimeDataCallback = new HealthDataBroCallback() {
-                @Override public void onResult(HealthDataSyncBean data) {
-                    if (data == null) return;
-                    JSONObject eventData = buildRealtimeDataPayload(data);
-                    if (eventData != null) fireEvent("rwfit:healthData", eventData);
-                }
-                @Override public void onFail(int errorCode) {}
-                @Override public void onSuccess() {}
-            };
-            DHBleSdk.INSTANCE.subscribeData(realtimeDataCallback);
-        }
-
-        if (realtimeMeasureStateCallback == null) {
-            realtimeMeasureStateCallback = new HealthDataControlCallback() {
-                @Override public void onResult(Integer data) {
-                    if (data != null && data >= 10) {
-                        fireEvent("rwfit:realtimeMeasureComplete", new JSONObject());
-                    }
-                }
-                @Override public void onFail(int errorCode) {}
-                @Override public void onSuccess() {}
-            };
-            DHBleSdk.INSTANCE.subscribeData(realtimeMeasureStateCallback);
-        }
-
         if (callControlEventCallback == null) {
             callControlEventCallback = new CallRemindCallback() {
                 @Override public void onResult(Integer data) {
@@ -1856,20 +1642,22 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
             DHBleSdk.INSTANCE.subscribeData(healthAlertEventCallback);
         }
 
-        if (touchEventCallback == null) {
-            touchEventCallback = new TouchEventCallback() {
-                @Override public void onResult(int[] data) {
-                    if (data == null || data.length < 2) return;
-                    JSONObject event = new JSONObject();
-                    event.put("keyType", data[0]);
-                    event.put("touchType", data[1]);
-                    event.put("action", touchAction(data[0], data[1]));
-                    fireEvent("rwfit:touchEvent", event);
+        if (devicePushListener == null) {
+            devicePushListener = data -> {
+                if (data == null) return;
+                if (data.getType() != DevicePushType.TOUCH_EVENT) {
+                    measurements.onDevicePush(data);
+                    return;
                 }
-                @Override public void onFail(int errorCode) {}
-                @Override public void onSuccess() {}
+                if (!(data.getValue() instanceof TouchEventBean touch)) return;
+                if (touch.getKeyType() == 2) return;
+                JSONObject event = new JSONObject();
+                event.put("keyType", touch.getKeyType());
+                event.put("touchType", touch.getTouchType());
+                event.put("action", touchAction(touch.getKeyType(), touch.getTouchType()));
+                fireEvent("rwfit:touchEvent", event);
             };
-            DHBleSdk.INSTANCE.subscribeData(touchEventCallback);
+            DHBleSdk.INSTANCE.addOnDevicePushListener(devicePushListener);
         }
 
         if (factoryTestCallback == null) {
@@ -1915,14 +1703,6 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
     }
 
     private void disposePersistentCallbacks() {
-        if (realtimeDataCallback != null) {
-            DHBleSdk.INSTANCE.dispose(realtimeDataCallback);
-            realtimeDataCallback = null;
-        }
-        if (realtimeMeasureStateCallback != null) {
-            DHBleSdk.INSTANCE.dispose(realtimeMeasureStateCallback);
-            realtimeMeasureStateCallback = null;
-        }
         if (workoutRealtimeCallback != null) {
             DHBleSdk.INSTANCE.dispose(workoutRealtimeCallback);
             workoutRealtimeCallback = null;
@@ -1943,9 +1723,9 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
             DHBleSdk.INSTANCE.dispose(healthAlertEventCallback);
             healthAlertEventCallback = null;
         }
-        if (touchEventCallback != null) {
-            DHBleSdk.INSTANCE.dispose(touchEventCallback);
-            touchEventCallback = null;
+        if (devicePushListener != null) {
+            DHBleSdk.INSTANCE.removeOnDevicePushListener(devicePushListener);
+            devicePushListener = null;
         }
         if (factoryTestCallback != null) {
             DHBleSdk.INSTANCE.dispose(factoryTestCallback);
@@ -1962,7 +1742,6 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
     }
 
     private String touchAction(int keyType, int touchType) {
-        if (keyType == 2) return "fallDetected";
         if (keyType != 1) return "unknown";
         switch (touchType) {
             case 1: return "singleTap";
@@ -2044,9 +1823,15 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
 
     void fireEvent(String eventName, JSONObject rawData) {
         JSONObject data = rawData != null ? rawData : new JSONObject();
+        final Object binding = bindingToken;
+        final boolean deviceEvent = !eventName.startsWith("rwfit:scan")
+                && !eventName.equals("rwfit:bluetoothState");
+        final boolean disconnected = eventName.equals("rwfit:connectState")
+                && "disconnected".equals(data.getString("state"));
         data.put("event", eventName);
         final Object safe = toCodecSafe(data);
         main.post(() -> {
+            if (deviceEvent && (binding != bindingToken || (binding == null && !disconnected))) return;
             if (!(safe instanceof Map)) return;
             @SuppressWarnings("unchecked")
             WritableMap payload = Arguments.makeNativeMap((Map<String, Object>) safe);
@@ -2054,7 +1839,14 @@ public class RwfitBleModule extends NativeRwfitBleSpec {
                 case "rwfit:bluetoothState": emitOnBluetoothState(payload); break;
                 case "rwfit:scanResult": emitOnScanResult(payload); break;
                 case "rwfit:scanFinish": emitOnScanFinish(payload); break;
-                case "rwfit:connectState": emitOnConnectState(payload); break;
+                case "rwfit:connectState":
+                    emitOnConnectState(payload);
+                    if (disconnected && unbindWaitingForDisconnect != null) {
+                        Reply pending = unbindWaitingForDisconnect;
+                        unbindWaitingForDisconnect = null;
+                        pending.success(success());
+                    }
+                    break;
                 case "rwfit:functionMenu": emitOnFunctionMenu(payload); break;
                 case "rwfit:healthData": emitOnHealthData(payload); break;
                 case "rwfit:realtimeMeasureComplete": emitOnRealtimeMeasureComplete(payload); break;

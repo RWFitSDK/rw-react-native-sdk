@@ -1,18 +1,5 @@
 # RWFIT Ring React Native SDK — Integration Guide
 
----
-
-## Contents
-
-- [1. Introduction](#1-introduction)
-- [2. Quick Start](#2-quick-start)
-- [3. API Reference](#3-api-reference)
-  - [3.1 SDK Initialization, Device Discovery, and Connection Management](#31-sdk-initialization-device-discovery-and-connection-management)
-  - [3.2 Device Operations](#32-device-operations)
-- [4. Appendix](#4-appendix)
-
----
-
 ## 1. Introduction
 
 This guide is intended for app developers integrating `react-native-rwfit-ble`
@@ -24,8 +11,8 @@ is available in the repository's `example/` directory.
 
 | Item | Details |
 |---|---|
-| Current package version | `0.0.7` |
-| Native SDK version | Android: `RW_SDK_V2.0.0_20260724`; iOS: `RW_SDK_V2.0.0_20260831` |
+| Current package version | `0.0.8` |
+| Native SDK version | Android: `RW_SDK_V2_20261212`; iOS: `RW_SDK_V2_261212` |
 | React Native | `0.86.x`; New Architecture / TurboModule only |
 | Node.js | `22.11.0+` |
 | Android | minSdk 26, compileSdk 36 |
@@ -81,7 +68,7 @@ npm install
 For a customer app, install and pin a GitHub tag:
 
 ```sh
-npm install github:RWFitSDK/rw-react-native-sdk#v0.0.7
+npm install github:RWFitSDK/rw-react-native-sdk#v0.0.8
 ```
 
 Equivalent `package.json` configuration:
@@ -89,7 +76,7 @@ Equivalent `package.json` configuration:
 ```json
 {
   "dependencies": {
-    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.7"
+    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.8"
   }
 }
 ```
@@ -315,7 +302,9 @@ const connection = RwfitBle.onConnectState(event => {
 | `name` | `string?` | Device name |
 | `mac` | `string?` | MAC address |
 | `uuid` | `string?` | iOS device identifier |
-| `reason` | `string?` | Connection failure reason |
+| `reason` | `string?` | Reason for disconnection or connection failure |
+
+Android reports `disconnected` for manual disconnection or loss of the connection and `failed` for a failed connection attempt.
 
 #### 3.1.9 Listen for Device Readiness and the Function Menu
 
@@ -377,7 +366,6 @@ capability fields are:
 | `isSupportSensorRawPPGRed` | `boolean` | Supports raw red-light PPG data |
 | `isSupportSensorRawIR` | `boolean` | Supports raw infrared data |
 | `isSupportSensorRawSleep` | `boolean` | Supports real-time sleep-state data |
-| `isSupportFallDetect` | `boolean` | Supports fall-detection alerts |
 | `isSupportRecording` | `boolean` | Supports recording |
 | `isFindDevice` | `boolean` | Supports Find Device |
 | `isTakePhoto` | `boolean` | Supports remote camera control |
@@ -403,9 +391,9 @@ capability fields are:
 |---|---|---|---|
 | `reconnect(device?)` | Optional `BleDevice` | `Promise<DynamicMap>` | Reconnect to a saved device |
 
-Android requires a device containing its MAC address. iOS can use the SDK's saved
-binding state. A cross-platform app should always pass the complete device object
-persisted by the app.
+Android requires a device object with a MAC address. The iOS SDK automatically
+reconnects using the bound device's UUID. If the device remains disconnected,
+call `reconnect()` to retry without setting the binding state again.
 
 ```ts
 await RwfitBle.reconnect(savedDevice);
@@ -424,7 +412,7 @@ removing the saved device.
 
 | Method | Parameters | Return | Description |
 |---|---|---|---|
-| `unbind()` | None | `Promise<DynamicMap>` | Send the Android unbind command; clear iOS binding state and disconnect |
+| `unbind()` | None | `Promise<DynamicMap>` | Android sends the unbind command and disconnects on success. If offline, it cancels pending reconnection. iOS clears the binding and disconnects. |
 
 #### 3.1.14 Read the Function Menu
 
@@ -466,7 +454,7 @@ const bluetoothState = RwfitBle.onBluetoothState(event => {
 
 | Method | Parameters | Return | Description |
 |---|---|---|---|
-| `getPluginVersion()` | None | `Promise<string>` | Return `0.0.7_nativeSdkVersion` |
+| `getPluginVersion()` | None | `Promise<string>` | Return `0.0.8_nativeSdkVersion` |
 
 ##### 3.2.1.3 Set User Information
 
@@ -672,6 +660,10 @@ Common keys include `isCall`, `isSMS`, `isWechat`, `isQQ`, `isWhatsapp`,
 |---|---|---|---|
 | `getNotificationSwitch()` | None | `Promise<DynamicMap>` | Get iOS ANCS switches; Android returns an empty object |
 
+The iOS 261212 SDK changed the available app switches. Use the keys returned by
+`getNotificationSwitch()`. For example, this version adds `isRuMail` and
+`isYandexMail` and removes `isMessenger` and `isWechatWork`.
+
 ##### 3.2.1.28 Send a Call-Control State to the Device
 
 | Method | Parameters | Return | Description |
@@ -690,11 +682,11 @@ The payload is `{action, rawValue}`.
 
 | Subscription | Payload | Description |
 |---|---|---|
-| `onTouchEvent(listener)` | `TouchEvent` | Camera, music, tap, swing, and fall events |
+| `onTouchEvent(listener)` | `TouchEvent` | Camera, music, tap, and swing events |
 
 `TouchEvent.action` can be `cameraTakePicture`, `musicPlay`, `musicPause`,
 `musicPrev`, `musicNext`, `musicVolumeUp`, `musicVolumeDown`, `singleTap`,
-`doubleTap`, `tripleTap`, `longPress`, `swing`, `fallDetected`, or `unknown`.
+`doubleTap`, `tripleTap`, `longPress`, `swing`, or `unknown`.
 Camera actions are supported on both platforms. Music control depends on system
 capabilities and is currently supported only on Android.
 
@@ -818,25 +810,13 @@ The value represents a vibration count, not seconds or another unit of time.
 
 The payload is `{testMode, result, isCalibrating, isCompleted}`.
 
-##### 3.2.1.49 Get the Fall-Detection State
-
-| Method | Parameters | Return | Description |
-|---|---|---|---|
-| `getFallDetect()` | None | `Promise<boolean>` | Get the fall-detection alert switch |
-
-##### 3.2.1.50 Set the Fall-Detection State
-
-| Method | Parameters | Return | Description |
-|---|---|---|---|
-| `setFallDetect(enabled)` | `boolean` | `Promise<DynamicMap>` | Enable or disable fall-detection alerts |
-
-##### 3.2.1.51 Get the Count-Reminder Interval
+##### 3.2.1.49 Get the Count-Reminder Interval
 
 | Method | Parameters | Return | Description |
 |---|---|---|---|
 | `getCountReminderInterval()` | None | `Promise<number>` | Get the count-reminder interval in minutes |
 
-##### 3.2.1.52 Set the Count-Reminder Interval
+##### 3.2.1.50 Set the Count-Reminder Interval
 
 | Method | Parameters | Return | Description |
 |---|---|---|---|
@@ -890,6 +870,10 @@ time. Stop the current metric before switching.
 
 `timestampSec` is a Unix timestamp in seconds. Multiply it by `1000` when a
 JavaScript timestamp in milliseconds is required.
+
+On Android and iOS, the device can push the current remembrance count through
+`onRealtimeData` with type `HealthType.MuslimCount` and the count in `value`.
+These updates work without calling `startRealtimeMeasure`.
 
 ##### 3.2.2.4 Listen for Single-Measurement Completion
 
@@ -1206,7 +1190,7 @@ The payload contains `duration`, `steps`, `distance`, `calorie`, `heartRate`,
 
 | Method | Parameters | Return | Description |
 |---|---|---|---|
-| `getWorkoutReports()` | None | `Promise<WorkoutReport[]>` | Get historical workout reports stored on the device |
+| `getWorkoutReports()` | None | `Promise<WorkoutReport[]>` | Get historical workout reports stored on the device. Android returns `[]` when there are no reports. |
 
 The device saves a historical report only after a workout lasts approximately
 two minutes. Reports include start/end time, sport type, duration, steps,
@@ -1294,7 +1278,7 @@ result can be ignored. Read operations return explicit TypeScript types.
 | Alarms | Every change is a full-array replacement |
 | Capability gating | Use `FunctionMenu.raw` to show, hide, or disable features |
 | Android permissions | Request scan and connection permissions at runtime on Android 12+ |
-| iOS identifier | Preserve the scanned UUID and set binding state before reconnection |
+| iOS identifier | Preserve the scanned UUID and set the binding state when the device is ready |
 | OTA | Verify that the device model matches the firmware's supported model |
 | Platform-specific APIs | A no-op success does not mean the other platform performed an equivalent system operation |
 
@@ -1304,7 +1288,8 @@ The package does not persist devices for the app. Recommended flow:
 
 1. When `onFunctionMenu` fires, save `{name, mac, uuid, rssi}`.
 2. After the device is ready on iOS, call `iosSetBindedStatus(true)`.
-3. On the next launch, read the saved object and call `reconnect(savedDevice)`.
+3. On the next launch, load the saved device and call `reconnect(savedDevice)`
+   on Android. On iOS, let the SDK reconnect automatically.
 4. Before switching devices, call `iosSetBindedStatus(false)` and clear the
    app's saved value.
 5. A normal `disconnect()` does not remove the saved value, so the device can be
@@ -1364,3 +1349,9 @@ export async function scanAndConnect(): Promise<() => void> {
 ### 4.5 Technical Support
 
 `developer@dhouse88.com`
+
+## SDK Revision History
+
+**v0.0.8** (2026.12.14)
+
+- Updated to the latest Android and iOS native SDKs (261212).

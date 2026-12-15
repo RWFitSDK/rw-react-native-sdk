@@ -1,18 +1,5 @@
 # RWFIT 戒指 React Native SDK —— 集成文档
 
----
-
-## 目录
-
-- [1. 简介](#1-简介)
-- [2. 快速开始](#2-快速开始quick-start)
-- [3. 接口说明](#3-接口说明api-reference)
-  - [3.1 SDK 初始化、设备发现与连接管理](#31-sdk-初始化设备发现与连接管理)
-  - [3.2 设备功能操作](#32-设备功能操作)
-- [4. 附录](#4-附录)
-
----
-
 ## 1. 简介
 
 本文面向 App 开发者，说明如何在 React Native 项目中集成
@@ -23,8 +10,8 @@
 
 | 项目 | 说明 |
 |---|---|
-| 当前组件版本 | `0.0.7` |
-| 原生 SDK 版本 | Android：`RW_SDK_V2.0.0_20260724`；iOS：`RW_SDK_V2.0.0_20260831` |
+| 当前组件版本 | `0.0.8` |
+| 原生 SDK 版本 | Android：`RW_SDK_V2_20261212`；iOS：`RW_SDK_V2_261212` |
 | React Native | `0.86.x`，仅支持 New Architecture / TurboModule |
 | Node.js | `22.11.0+` |
 | Android | minSdk 26，compileSdk 36 |
@@ -72,7 +59,7 @@ npm install
 集成到客户 App 时，使用 GitHub tag 安装并锁定版本：
 
 ```sh
-npm install github:RWFitSDK/rw-react-native-sdk#v0.0.7
+npm install github:RWFitSDK/rw-react-native-sdk#v0.0.8
 ```
 
 等价的 `package.json` 配置：
@@ -80,7 +67,7 @@ npm install github:RWFitSDK/rw-react-native-sdk#v0.0.7
 ```json
 {
   "dependencies": {
-    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.7"
+    "react-native-rwfit-ble": "github:RWFitSDK/rw-react-native-sdk#v0.0.8"
   }
 }
 ```
@@ -293,7 +280,9 @@ const connection = RwfitBle.onConnectState(event => {
 | `name` | `string?` | 设备名称 |
 | `mac` | `string?` | MAC |
 | `uuid` | `string?` | iOS 设备标识 |
-| `reason` | `string?` | 连接失败原因 |
+| `reason` | `string?` | 断连或连接失败原因 |
+
+Android 主动断开或普通断连时上报 `disconnected`，连接失败时上报 `failed`。
 
 #### 3.1.9 监听设备就绪与功能表
 
@@ -354,7 +343,6 @@ App 应根据 `raw` 隐藏或禁用设备不支持的功能。常用能力字段
 | `isSupportSensorRawPPGRed` | `boolean` | 是否支持红光 PPG 原始数据 |
 | `isSupportSensorRawIR` | `boolean` | 是否支持红外原始数据 |
 | `isSupportSensorRawSleep` | `boolean` | 是否支持实时睡眠状态数据 |
-| `isSupportFallDetect` | `boolean` | 是否支持跌倒检测提醒 |
 | `isSupportRecording` | `boolean` | 是否支持录音 |
 | `isFindDevice` | `boolean` | 是否支持查找设备 |
 | `isTakePhoto` | `boolean` | 是否支持遥控拍照 |
@@ -380,7 +368,7 @@ App 应根据 `raw` 隐藏或禁用设备不支持的功能。常用能力字段
 |---|---|---|---|
 | `reconnect(device?)` | 可选 `BleDevice` | `Promise<DynamicMap>` | 重连已保存设备 |
 
-Android 需要传入含 MAC 的设备；iOS 可使用 SDK 保存的绑定态。跨平台 App 推荐始终传入 App 持久化的完整设备对象。
+Android 重连时需传入包含 MAC 地址的设备对象。iOS SDK 会使用已绑定设备的 UUID 自动重连。若设备仍未连接，可调用 `reconnect()` 再次尝试，无需预先设置绑定状态。
 
 ```ts
 await RwfitBle.reconnect(savedDevice);
@@ -398,7 +386,7 @@ await RwfitBle.reconnect(savedDevice);
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| `unbind()` | 无 | `Promise<DynamicMap>` | Android 下发解绑；iOS 清除绑定态并断开 |
+| `unbind()` | 无 | `Promise<DynamicMap>` | Android 在线时下发解绑指令，成功后主动断开蓝牙连接，离线时取消重连。iOS 清除绑定态并断开 |
 
 #### 3.1.14 主动读取功能表
 
@@ -436,7 +424,7 @@ const bluetoothState = RwfitBle.onBluetoothState(event => {
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| `getPluginVersion()` | 无 | `Promise<string>` | 返回 `0.0.7_原生SDK版本` |
+| `getPluginVersion()` | 无 | `Promise<string>` | 返回 `0.0.8_原生SDK版本` |
 
 ##### 3.2.1.3 设置用户信息
 
@@ -636,6 +624,9 @@ Android 视频/音乐 HID 依赖系统蓝牙配对，仅 BLE 连接或调用本�
 |---|---|---|---|
 | `getNotificationSwitch()` | 无 | `Promise<DynamicMap>` | 获取 iOS ANCS 开关；Android 返回空对象 |
 
+iOS SDK 261212 已调整应用通知开关。请以 `getNotificationSwitch()` 返回的键为准。
+例如，新版支持 `isRuMail` 和 `isYandexMail`，已移除 `isMessenger` 和 `isWechatWork`。
+
 ##### 3.2.1.28 向设备发送来电控制状态
 
 | 方法 | 参数 | 返回 | 说明 |
@@ -654,11 +645,11 @@ Payload 为 `{action, rawValue}`。
 
 | 订阅方法 | Payload | 说明 |
 |---|---|---|
-| `onTouchEvent(listener)` | `TouchEvent` | 拍照、音乐、点击、摆动和跌落等触摸事件 |
+| `onTouchEvent(listener)` | `TouchEvent` | 拍照、音乐、点击和摆动等触摸事件 |
 
 `TouchEvent.action` 可能为 `cameraTakePicture`、`musicPlay`、`musicPause`、
 `musicPrev`、`musicNext`、`musicVolumeUp`、`musicVolumeDown`、`singleTap`、
-`doubleTap`、`tripleTap`、`longPress`、`swing`、`fallDetected`、`unknown`。
+`doubleTap`、`tripleTap`、`longPress`、`swing`、`unknown`。
 拍照动作两端均支持；音乐控制依赖平台系统能力，目前仅 Android 支持。
 
 ##### 3.2.1.31 获取赞念开关
@@ -780,25 +771,13 @@ Payload 为 `{type, rawType, value}`。
 
 Payload 为 `{testMode, result, isCalibrating, isCompleted}`。
 
-##### 3.2.1.49 获取跌落提醒状态
-
-| 方法 | 参数 | 返回 | 说明 |
-|---|---|---|---|
-| `getFallDetect()` | 无 | `Promise<boolean>` | 获取跌落提醒开关 |
-
-##### 3.2.1.50 设置跌落提醒状态
-
-| 方法 | 参数 | 返回 | 说明 |
-|---|---|---|---|
-| `setFallDetect(enabled)` | `boolean` | `Promise<DynamicMap>` | 开启或关闭跌落提醒 |
-
-##### 3.2.1.51 获取计数提醒间隔
+##### 3.2.1.49 获取计数提醒间隔
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
 | `getCountReminderInterval()` | 无 | `Promise<number>` | 获取计数提醒间隔，单位分钟 |
 
-##### 3.2.1.52 设置计数提醒间隔
+##### 3.2.1.50 设置计数提醒间隔
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
@@ -851,6 +830,9 @@ Payload 为 `{testMode, result, isCalibrating, isCompleted}`。
 | `HealthType.Hrv` | 13 | HRV |
 
 `timestampSec` 为 Unix 秒；如需 JavaScript 毫秒时间戳，将其乘以 `1000`。
+
+Android 和 iOS 上，设备主动上报的赞念计数也通过 `onRealtimeData` 返回，类型为
+`HealthType.MuslimCount`，`value` 为当前计数。无需调用 `startRealtimeMeasure`。
 
 ##### 3.2.2.4 监听单次检测完成
 
@@ -1143,7 +1125,7 @@ Payload 包含 `duration`、`steps`、`distance`、`calorie`、`heartRate`、`da
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| `getWorkoutReports()` | 无 | `Promise<WorkoutReport[]>` | 获取设备保存的运动历史报告 |
+| `getWorkoutReports()` | 无 | `Promise<WorkoutReport[]>` | 获取设备保存的运动历史报告。Android 无历史记录时返回 `[]` |
 
 运动超过约 2 分钟后，设备才会保存历史报告。报告包含开始/结束时间、运动类型、时长、
 步数、距离、热量、心率统计、配速和分段数组等字段。
@@ -1229,7 +1211,7 @@ try {
 | 闹钟 | 所有修改均为全量下发 |
 | 能力门控 | 根据 `FunctionMenu.raw` 控制入口显示和禁用状态 |
 | Android 权限 | Android 12+ 运行时申请扫描和连接权限 |
-| iOS 标识 | 保存扫描结果的 UUID；重连前设置绑定态 |
+| iOS 标识 | 保存扫描结果的 UUID，设备就绪后设置绑定状态 |
 | OTA | 必须核对设备型号和固件适用型号 |
 | 平台独占 API | no-op 成功不代表另一平台执行了同等系统功能 |
 
@@ -1239,7 +1221,7 @@ try {
 
 1. 收到 `onFunctionMenu` 时保存 `{name, mac, uuid, rssi}`。
 2. iOS 连接就绪后调用 `iosSetBindedStatus(true)`。
-3. 下次启动读取保存对象并调用 `reconnect(savedDevice)`。
+3. 下次启动时，Android 读取已保存的设备并调用 `reconnect(savedDevice)`。iOS 优先使用 SDK 自动重连。
 4. 换设备前调用 `iosSetBindedStatus(false)` 并清除 App 保存值。
 5. 普通 `disconnect()` 不删除保存值，之后仍可重连。
 
@@ -1295,3 +1277,9 @@ export async function scanAndConnect(): Promise<() => void> {
 ### 4.5 技术支持
 
 `developer@dhouse88.com`
+
+## SDK修订记录
+
+**v0.0.8** (2026.12.14)
+
+- 适配最新的 Android 和 iOS 原生 SDK（261212）。
